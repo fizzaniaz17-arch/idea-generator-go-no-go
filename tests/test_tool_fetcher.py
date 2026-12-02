@@ -10,22 +10,51 @@ def make_fetcher(handler, **kwargs):
     return ToolFetcher(client=client, **kwargs)
 
 
-def test_fetch_rejects_urls_outside_source_allow_list():
+def test_fetch_rejects_resource_paths_that_could_change_the_source_host():
     fetcher = make_fetcher(lambda request: httpx.Response(200))
 
-    with pytest.raises(FetchError, match="outside the source allow-list"):
+    with pytest.raises(FetchError, match="Invalid source resource path"):
         fetcher.fetch("github", "https://example.com/data")
-    with pytest.raises(FetchError, match="outside the source allow-list"):
-        fetcher.fetch("hackernews", "https://api.github.com/repos/example")
+    with pytest.raises(FetchError, match="Invalid source resource path"):
+        fetcher.fetch("github", "//example.com/data")
+    with pytest.raises(FetchError, match="Invalid source resource path"):
+        fetcher.fetch("github", "../private")
 
 
-def test_fetch_rejects_non_https_and_url_credentials():
-    fetcher = make_fetcher(lambda request: httpx.Response(200))
+def test_fetch_uses_the_fixed_https_host_for_each_source():
+    requested_urls = []
 
-    with pytest.raises(FetchError, match="outside the source allow-list"):
-        fetcher.fetch("github", "http://api.github.com/repos/example")
-    with pytest.raises(FetchError, match="outside the source allow-list"):
-        fetcher.fetch("github", "https://user:pass@api.github.com/repos/example")
+    def handler(request):
+        requested_urls.append(str(request.url))
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(200, text="ok")
+
+    fetcher = make_fetcher(handler)
+    result = fetcher.fetch("hackernews", "item/123.json")
+
+    assert result.url == "https://hacker-news.firebaseio.com/v0/item/123.json"
+    assert all(request_url.startswith("https://hacker-news.firebaseio.com/") for request_url in requested_urls)
+
+
+def test_query_values_cannot_change_the_fixed_source_host():
+    requested_hosts = []
+
+    def handler(request):
+        requested_hosts.append(request.url.host)
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(200, text="ok")
+
+    fetcher = make_fetcher(handler)
+    result = fetcher.fetch(
+        "github",
+        "search/repositories",
+        {"q": "//example.com/path", "per_page": "1"},
+    )
+
+    assert result.url.startswith("https://api.github.com/search/repositories?")
+    assert requested_hosts == ["api.github.com", "api.github.com"]
 
 
 def test_fetch_respects_robots_txt():
@@ -40,14 +69,14 @@ def test_fetch_respects_robots_txt():
     fetcher = make_fetcher(handler)
 
     with pytest.raises(FetchError, match="disallowed by robots.txt"):
-        fetcher.fetch("github", "https://api.github.com/private/data")
+        fetcher.fetch("github", "private/data")
 
 
 def test_fetch_fails_closed_when_robots_policy_cannot_be_checked():
     fetcher = make_fetcher(lambda request: httpx.Response(503))
 
     with pytest.raises(FetchError, match="Unable to verify robots.txt policy"):
-        fetcher.fetch("github", "https://api.github.com/repos/example")
+        fetcher.fetch("github", "repos/example")
 
 
 def test_fetch_rejects_oversized_robots_file():
@@ -57,7 +86,7 @@ def test_fetch_rejects_oversized_robots_file():
     )
 
     with pytest.raises(FetchError, match="robots.txt exceeds the configured size limit"):
-        fetcher.fetch("github", "https://api.github.com/repos/example")
+        fetcher.fetch("github", "repos/example")
 
 
 def test_fetch_caches_successful_response_and_sanitizes_text():
@@ -74,9 +103,8 @@ def test_fetch_caches_successful_response_and_sanitizes_text():
         )
 
     fetcher = make_fetcher(handler)
-    url = "https://api.github.com/repos/example"
-    first = fetcher.fetch("github", url)
-    second = fetcher.fetch("github", url)
+    first = fetcher.fetch("github", "repos/example")
+    second = fetcher.fetch("github", "repos/example")
 
     assert first.cache_hit is False
     assert second.cache_hit is True
@@ -99,10 +127,9 @@ def test_fetch_cache_expires():
         cache_ttl_seconds=5,
         clock=lambda: now[0],
     )
-    url = "https://api.github.com/repos/example"
-    first = fetcher.fetch("github", url)
+    first = fetcher.fetch("github", "repos/example")
     now[0] = 6
-    second = fetcher.fetch("github", url)
+    second = fetcher.fetch("github", "repos/example")
 
     assert first.text == "response-1"
     assert second.text == "response-2"
@@ -128,8 +155,8 @@ def test_fetch_rate_limits_requests_per_host():
         clock=lambda: now[0],
         sleep=sleep,
     )
-    fetcher.fetch("github", "https://api.github.com/repos/one")
-    fetcher.fetch("github", "https://api.github.com/repos/two")
+    fetcher.fetch("github", "repos/one")
+    fetcher.fetch("github", "repos/two")
 
     assert delays == [2, 2]
 
@@ -146,7 +173,7 @@ def test_fetch_does_not_follow_redirects():
     fetcher = make_fetcher(handler)
 
     with pytest.raises(FetchError, match="Upstream returned HTTP 302"):
-        fetcher.fetch("github", "https://api.github.com/repos/example")
+        fetcher.fetch("github", "repos/example")
     assert len(requests) == 2
 
 
@@ -159,7 +186,7 @@ def test_fetch_rejects_oversized_response():
     fetcher = make_fetcher(handler, max_response_bytes=4)
 
     with pytest.raises(FetchError, match="size limit"):
-        fetcher.fetch("github", "https://api.github.com/repos/example")
+        fetcher.fetch("github", "repos/example")
 
 
 def test_fetch_rejects_invalid_content_length():
@@ -175,7 +202,7 @@ def test_fetch_rejects_invalid_content_length():
     fetcher = make_fetcher(handler)
 
     with pytest.raises(FetchError, match="invalid content length"):
-        fetcher.fetch("github", "https://api.github.com/repos/example")
+        fetcher.fetch("github", "repos/example")
 
 
 def test_sanitizer_preserves_unrelated_content():

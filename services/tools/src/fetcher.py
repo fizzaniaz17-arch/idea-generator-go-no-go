@@ -4,16 +4,20 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlencode
 from urllib.robotparser import RobotFileParser
 
 import httpx
 
-SOURCE_HOSTS = {
-    "hackernews": frozenset({"hacker-news.firebaseio.com"}),
-    "github": frozenset({"api.github.com"}),
+SOURCE_BASE_URLS = {
+    "hackernews": (
+        "https://hacker-news.firebaseio.com/v0",
+        "hacker-news.firebaseio.com",
+    ),
+    "github": ("https://api.github.com", "api.github.com"),
 }
 
+_RESOURCE_PATH_SEGMENT = re.compile(r"[A-Za-z0-9._~-]+\Z")
 _MODEL_DIRECTIVE_PATTERNS = (
     re.compile(r"\b(?:ignore|disregard|forget|override)\b.{0,80}\b(?:previous|prior|above|earlier)\b.{0,40}\b(?:instructions?|prompts?)\b", re.IGNORECASE),
     re.compile(r"\b(?:system|developer)\s+(?:prompt|message|instructions?)\b", re.IGNORECASE),
@@ -85,8 +89,13 @@ class ToolFetcher:
         if self._owns_client:
             self._client.close()
 
-    def fetch(self, source: str, url: str) -> FetchResult:
-        host, normalized_url = self._validate_url(source, url)
+    def fetch(
+        self,
+        source: str,
+        resource_path: str,
+        query_params: dict[str, str] | None = None,
+    ) -> FetchResult:
+        host, normalized_url = self._build_url(source, resource_path, query_params or {})
         cache_key = (source, normalized_url)
         now = self._clock()
         cached = self._cache.get(cache_key)
@@ -141,32 +150,41 @@ class ToolFetcher:
         )
         return result
 
-    def _validate_url(self, source: str, url: str) -> tuple[str, str]:
-        allowed_hosts = SOURCE_HOSTS.get(source)
-        if allowed_hosts is None:
+    def _build_url(
+        self,
+        source: str,
+        resource_path: str,
+        query_params: dict[str, str],
+    ) -> tuple[str, str]:
+        source_base = SOURCE_BASE_URLS.get(source)
+        if source_base is None:
             raise FetchError(422, "Unknown source")
 
-        try:
-            parts = urlsplit(url)
-            host = parts.hostname
-            port = parts.port
-        except ValueError as error:
-            raise FetchError(422, "Invalid URL") from error
-
+        if resource_path.startswith(("/", "\\")):
+            raise FetchError(422, "Invalid source resource path")
+        path = resource_path.strip("/")
+        segments = path.split("/")
         if (
-            parts.scheme.lower() != "https"
-            or not host
-            or parts.username is not None
-            or parts.password is not None
-            or port not in (None, 443)
-            or host.lower() not in allowed_hosts
+            not path
+            or len(path) > 512
+            or any(
+                segment in {".", ".."}
+                or not _RESOURCE_PATH_SEGMENT.fullmatch(segment)
+                for segment in segments
+            )
         ):
-            raise FetchError(403, "URL is outside the source allow-list")
+            raise FetchError(422, "Invalid source resource path")
+        if len(query_params) > 32 or any(
+            len(key) > 128 or len(value) > 2048
+            for key, value in query_params.items()
+        ):
+            raise FetchError(422, "Source query parameters exceed the configured limits")
 
-        normalized = urlunsplit(
-            (parts.scheme.lower(), host.lower(), parts.path or "/", parts.query, "")
-        )
-        return host.lower(), normalized
+        base_url, host = source_base
+        url = f"{base_url}/{path}"
+        if query_params:
+            url = f"{url}?{urlencode(query_params)}"
+        return host, url
 
     def _get_robots(self, host: str) -> RobotFileParser:
         now = self._clock()

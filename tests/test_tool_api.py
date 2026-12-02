@@ -9,7 +9,7 @@ class StubFetcher:
         self.result = result
         self.error = error
 
-    def fetch(self, source, url):
+    def fetch(self, source, path, query_params):
         if self.error:
             raise self.error
         return self.result
@@ -40,7 +40,8 @@ def test_fetch_endpoint_returns_the_fetch_result(monkeypatch):
             "/fetch",
             json={
                 "source": "github",
-                "url": "https://api.github.com/repos/example",
+                "path": "repos/example",
+                "query_params": {},
             },
         )
 
@@ -53,14 +54,14 @@ def test_fetch_endpoint_surfaces_fetch_policy_errors(monkeypatch):
     monkeypatch.setattr(
         main,
         "fetcher",
-        StubFetcher(error=FetchError(403, "URL is outside the source allow-list")),
+        StubFetcher(error=FetchError(422, "Invalid source resource path")),
     )
 
     with TestClient(main.app) as client:
         response = client.post(
             "/fetch",
-            json={"source": "github", "url": "https://example.com/data"},
+            json={"source": "github", "path": "../data"},
         )
 
-    assert response.status_code == 403
-    assert response.json()["detail"] == "URL is outside the source allow-list"
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Invalid source resource path"
