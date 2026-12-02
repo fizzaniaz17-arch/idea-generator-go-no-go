@@ -23,8 +23,16 @@ app = FastAPI(title="Controlled Tool Layer", lifespan=lifespan)
 
 class FetchRequest(BaseModel):
     source: Literal["hackernews", "github"]
-    path: str = Field(min_length=1, max_length=512)
-    query_params: dict[str, str] = Field(default_factory=dict)
+    resource: Literal[
+        "topstories",
+        "newstories",
+        "askstories",
+        "showstories",
+        "jobstories",
+        "item",
+        "search_repositories",
+    ]
+    parameters: dict[str, str] = Field(default_factory=dict)
 
 
 class FetchResponse(BaseModel):
@@ -40,7 +48,7 @@ class FetchResponse(BaseModel):
 @app.post("/fetch", response_model=FetchResponse)
 def fetch(payload: FetchRequest) -> FetchResult:
     try:
-        return fetcher.fetch(payload.source, payload.path, payload.query_params)
+        return fetcher.fetch(payload.source, payload.resource, payload.parameters)
     except FetchError as error:
         raise HTTPException(status_code=error.status_code, detail=error.detail) from error
 

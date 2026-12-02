@@ -9,7 +9,7 @@ class StubFetcher:
         self.result = result
         self.error = error
 
-    def fetch(self, source, path, query_params):
+    def fetch(self, source, resource, parameters):
         if self.error:
             raise self.error
         return self.result
@@ -25,7 +25,7 @@ def test_fetch_endpoint_returns_the_fetch_result(monkeypatch):
         StubFetcher(
             result=FetchResult(
                 source="github",
-                url="https://api.github.com/repos/example",
+                url="https://api.github.com/search/repositories?q=example",
                 status_code=200,
                 content_type="application/json",
                 text='{"ok": true}',
@@ -40,8 +40,8 @@ def test_fetch_endpoint_returns_the_fetch_result(monkeypatch):
             "/fetch",
             json={
                 "source": "github",
-                "path": "repos/example",
-                "query_params": {},
+                "resource": "search_repositories",
+                "parameters": {"q": "example"},
             },
         )
 
@@ -54,14 +54,14 @@ def test_fetch_endpoint_surfaces_fetch_policy_errors(monkeypatch):
     monkeypatch.setattr(
         main,
         "fetcher",
-        StubFetcher(error=FetchError(422, "Invalid source resource path")),
+        StubFetcher(error=FetchError(422, "Unsupported resource for source")),
     )
 
     with TestClient(main.app) as client:
         response = client.post(
             "/fetch",
-            json={"source": "github", "path": "../data"},
+            json={"source": "github", "resource": "search_repositories"},
         )
 
     assert response.status_code == 422
-    assert response.json()["detail"] == "Invalid source resource path"
+    assert response.json()["detail"] == "Unsupported resource for source"

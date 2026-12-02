@@ -2,7 +2,7 @@ import re
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 from urllib.robotparser import RobotFileParser
@@ -17,7 +17,14 @@ SOURCE_BASE_URLS = {
     "github": ("https://api.github.com", "api.github.com"),
 }
 
-_RESOURCE_PATH_SEGMENT = re.compile(r"[A-Za-z0-9._~-]+\Z")
+_ITEM_ID_PATTERN = re.compile(r"[0-9]{1,12}\Z")
+_HACKER_NEWS_STORY_ENDPOINTS = {
+    "topstories": "topstories.json",
+    "newstories": "newstories.json",
+    "askstories": "askstories.json",
+    "showstories": "showstories.json",
+    "jobstories": "jobstories.json",
+}
 _MODEL_DIRECTIVE_PATTERNS = (
     re.compile(r"\b(?:ignore|disregard|forget|override)\b.{0,80}\b(?:previous|prior|above|earlier)\b.{0,40}\b(?:instructions?|prompts?)\b", re.IGNORECASE),
     re.compile(r"\b(?:system|developer)\s+(?:prompt|message|instructions?)\b", re.IGNORECASE),
@@ -50,6 +57,17 @@ class FetchResult:
     text: str
     cache_hit: bool
     fetched_at: str
+
+    def as_cache_hit(self) -> "FetchResult":
+        return FetchResult(
+            source=self.source,
+            url=self.url,
+            status_code=self.status_code,
+            content_type=self.content_type,
+            text=self.text,
+            cache_hit=True,
+            fetched_at=self.fetched_at,
+        )
 
 
 class ToolFetcher:
@@ -92,15 +110,15 @@ class ToolFetcher:
     def fetch(
         self,
         source: str,
-        resource_path: str,
-        query_params: dict[str, str] | None = None,
+        resource: str,
+        parameters: dict[str, str] | None = None,
     ) -> FetchResult:
-        host, normalized_url = self._build_url(source, resource_path, query_params or {})
+        host, normalized_url = self._build_url(source, resource, parameters or {})
         cache_key = (source, normalized_url)
         now = self._clock()
         cached = self._cache.get(cache_key)
         if cached and cached[0] > now:
-            return replace(cached[1], cache_hit=True)
+            return cached[1].as_cache_hit()
 
         robots = self._get_robots(host)
         if not robots.can_fetch(self._user_agent, normalized_url):
@@ -153,32 +171,43 @@ class ToolFetcher:
     def _build_url(
         self,
         source: str,
-        resource_path: str,
-        query_params: dict[str, str],
+        resource: str,
+        parameters: dict[str, str],
     ) -> tuple[str, str]:
         source_base = SOURCE_BASE_URLS.get(source)
         if source_base is None:
             raise FetchError(422, "Unknown source")
 
-        if resource_path.startswith(("/", "\\")):
-            raise FetchError(422, "Invalid source resource path")
-        path = resource_path.strip("/")
-        segments = path.split("/")
-        if (
-            not path
-            or len(path) > 512
-            or any(
-                segment in {".", ".."}
-                or not _RESOURCE_PATH_SEGMENT.fullmatch(segment)
-                for segment in segments
-            )
-        ):
-            raise FetchError(422, "Invalid source resource path")
-        if len(query_params) > 32 or any(
-            len(key) > 128 or len(value) > 2048
-            for key, value in query_params.items()
-        ):
-            raise FetchError(422, "Source query parameters exceed the configured limits")
+        query_params: dict[str, str] = {}
+        if source == "hackernews":
+            if resource in _HACKER_NEWS_STORY_ENDPOINTS:
+                if parameters:
+                    raise FetchError(422, "Story-list resources do not accept parameters")
+                path = _HACKER_NEWS_STORY_ENDPOINTS[resource]
+            elif resource == "item":
+                item_id = parameters.get("id", "")
+                if set(parameters) != {"id"} or not _ITEM_ID_PATTERN.fullmatch(item_id):
+                    raise FetchError(422, "An item resource requires a numeric id")
+                path = f"item/{int(item_id)}.json"
+            else:
+                raise FetchError(422, "Unsupported resource for source")
+        elif source == "github" and resource == "search_repositories":
+            allowed_parameters = {"q", "sort", "order", "per_page", "page"}
+            if (
+                "q" not in parameters
+                or not parameters["q"].strip()
+                or set(parameters) - allowed_parameters
+            ):
+                raise FetchError(422, "Repository search requires a query and approved parameters")
+            if len(parameters) > 32 or any(
+                len(key) > 128 or len(value) > 2048
+                for key, value in parameters.items()
+            ):
+                raise FetchError(422, "Source query parameters exceed the configured limits")
+            path = "search/repositories"
+            query_params = parameters
+        else:
+            raise FetchError(422, "Unsupported resource for source")
 
         base_url, host = source_base
         url = f"{base_url}/{path}"
