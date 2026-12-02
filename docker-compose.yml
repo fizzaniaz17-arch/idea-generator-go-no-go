@@ -1,0 +1,31 @@
+services:
+  gateway:
+    build: { context: ., dockerfile: services/gateway/Dockerfile }
+    ports: ["8000:8000"]
+    environment:
+      DATABASE_URL: sqlite:///./idea_validator.db
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  kb:
+    build: { context: ., dockerfile: services/kb/Dockerfile }
+    ports: ["8011:8000"]
+
+  scorer:
+    build: { context: ., dockerfile: services/scorer/Dockerfile }
+    ports: ["8012:8000"]
+
+  verdict:
+    build: { context: ., dockerfile: services/verdict/Dockerfile }
+    ports: ["8013:8000"]
+
+  critic:
+    build: { context: ., dockerfile: services/critic/Dockerfile }
+    ports: ["8014:8000"]

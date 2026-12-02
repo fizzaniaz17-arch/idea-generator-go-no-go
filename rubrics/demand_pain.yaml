@@ -1,0 +1,8 @@
+dimension: demand_pain
+version: 3
+scale: 0-5
+anchors:
+  5: "Five or more independent sources on 2+ platforms show recurring pain."
+  3: "Two or three sources show the problem with no clear growth."
+  1: "A single weak or old mention."
+  0: "No evidence of the problem."

@@ -1,0 +1,8 @@
+dimension: feasibility
+version: 3
+scale: 0-5
+anchors:
+  5: "Comfortable build capacity with substantial margin."
+  3: "Feasible with scope control."
+  1: "Close to or beyond available hours."
+  0: "Cannot be completed with current capacity."

@@ -1,0 +1,8 @@
+dimension: risk
+version: 3
+scale: 0-5
+anchors:
+  5: "No known legal, privacy, safety or platform blocker."
+  3: "Manageable risk with a clear mitigation."
+  1: "Significant unresolved risk."
+  0: "Blocking legal or safety concern."

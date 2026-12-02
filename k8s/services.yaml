@@ -1,0 +1,18 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: verdict, namespace: idea-validator }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: verdict } }
+  template:
+    metadata: { labels: { app: verdict } }
+    spec:
+      containers:
+        - name: verdict
+          image: registry/verdict:sha
+          ports: [{ containerPort: 8000 }]
+          livenessProbe: { httpGet: { path: /health, port: 8000 } }
+          readinessProbe: { httpGet: { path: /ready, port: 8000 } }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }

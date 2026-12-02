@@ -1,0 +1,8 @@
+dimension: differentiation
+version: 3
+scale: 0-5
+anchors:
+  5: "A clearly documented gap no existing product addresses."
+  3: "Meaningful differentiation for a named segment."
+  1: "Minor feature or naming difference."
+  0: "No meaningful differentiation."

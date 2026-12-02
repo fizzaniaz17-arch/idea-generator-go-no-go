@@ -1,0 +1,8 @@
+dimension: competition
+version: 3
+scale: 0-5
+anchors:
+  5: "Few or weak direct competitors."
+  3: "Some competitors with a clear underserved segment."
+  1: "Multiple direct incumbents."
+  0: "A saturated market with no visible gap."

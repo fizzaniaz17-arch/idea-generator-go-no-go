@@ -1,0 +1,8 @@
+dimension: learning
+version: 3
+scale: 0-5
+anchors:
+  5: "Directly teaches high-priority portfolio skills."
+  3: "Useful learning across several relevant skills."
+  1: "Limited portfolio value."
+  0: "No meaningful learning fit."
