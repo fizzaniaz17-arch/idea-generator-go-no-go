@@ -1,40 +1,566 @@
+import asyncio
 import json
+import logging
+import os
 import secrets
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from time import monotonic, perf_counter
 
-from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
-from services.common.schemas import LoginRequest, RegisterRequest, StudentProfile
-from services.common.storage import authenticate_user, create_user, init_db, load_profile, store_profile
-from services.verdict.src.engine import VerdictEngine
+from services.common.cache import (
+    cache_configured,
+    cache_ready,
+    cache_verdict,
+    get_cached_verdict,
+    versioned_verdict_key,
+)
+from services.common.schemas import (
+    AnswerRequest,
+    ApprovalRequest,
+    ChallengeRequest,
+    DiscoverRequest,
+    LoginRequest,
+    PublicCriticRequest,
+    RegisterRequest,
+    StudentProfile,
+    ValidateRequest,
+    WhatIfRequest,
+)
+from services.common.storage import (
+    authenticate_user,
+    create_session,
+    create_user,
+    database_ready,
+    init_db,
+    list_idea_versions,
+    list_ideas,
+    list_runs,
+    list_traces,
+    load_idea,
+    load_profile,
+    load_run,
+    load_session_user,
+    save_idea_version,
+    save_run,
+    store_profile,
+    store_trace,
+)
+from services.critic.src.guardrails import check_claim
+from services.orchestrator.src.state_machine import WorkflowState, WorkflowStateMachine
+from services.verdict.src.engine import DIMENSIONS, VerdictEngine
+
+logger = logging.getLogger(__name__)
+engine = VerdictEngine()
+request_windows: dict[str, list[float]] = {}
+rate_limit = int(os.getenv("RATE_LIMIT_REQUESTS", "120"))
+rate_window = int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60"))
+max_run_cost = float(os.getenv("MAX_RUN_COST_USD", "5"))
+approval_cost_threshold = float(os.getenv("APPROVAL_COST_THRESHOLD_USD", "0.05"))
+max_run_steps = int(os.getenv("MAX_RUN_STEPS", "20"))
+
+# Synthetic cards are fixtures, not market evidence. They are never counted by the evidence gate.
+CARDS = [
+    {
+        "card_id": "fixture_001",
+        "name": "StudySync",
+        "niche": "education",
+        "source": "fixture",
+        "url": "https://example.com/fixture/studysync",
+        "quote": "Sample fixture: students coordinate study groups.",
+        "verified": False,
+    },
+    {
+        "card_id": "fixture_002",
+        "name": "CampusOps",
+        "niche": "education",
+        "source": "fixture",
+        "url": "https://example.com/fixture/campusops",
+        "quote": "Sample fixture: course teams track project status.",
+        "verified": False,
+    },
+    {
+        "card_id": "fixture_003",
+        "name": "DevExpense",
+        "niche": "devtools",
+        "source": "fixture",
+        "url": "https://example.com/fixture/devexpense",
+        "quote": "Sample fixture: small teams estimate cloud costs.",
+        "verified": False,
+    },
+]
+
 
 @asynccontextmanager
-async def lifespan(application: FastAPI):
+async def lifespan(app: FastAPI):
     init_db()
     yield
 
 
 app = FastAPI(title="Idea Generator Gateway", lifespan=lifespan)
-engine = VerdictEngine()
-tokens: dict[str, str] = {}
-runs: dict[str, dict] = {}
-traces: dict[str, list[dict]] = {}
 
-CARDS = [
-    {"card_id": "card_001", "name": "StudySync", "niche": "education", "source": "hackernews", "url": "https://news.ycombinator.com/", "quote": "Students repeatedly report slow coordination across study groups"},
-    {"card_id": "card_002", "name": "CampusOps", "niche": "education", "source": "github", "url": "https://github.com/", "quote": "Course teams need lightweight project status and deadline tracking"},
-    {"card_id": "card_003", "name": "DevExpense", "niche": "devtools", "source": "reddit", "url": "https://reddit.com/", "quote": "Small engineering teams need transparent cloud cost estimates"},
-]
+
+@app.middleware("http")
+async def apply_rate_limit(request: Request, call_next):
+    limited_paths = {"/auth/register", "/auth/login", "/discover", "/validate"}
+    if request.url.path in limited_paths:
+        now = monotonic()
+        client = request.client.host if request.client else "unknown"
+        request_times = [
+            stamp
+            for stamp in request_windows.get(client, [])
+            if now - stamp < rate_window
+        ]
+        if len(request_times) >= rate_limit:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Rate limit exceeded; retry shortly."},
+                headers={"Retry-After": str(rate_window)},
+            )
+        request_times.append(now)
+        request_windows[client] = request_times
+    return await call_next(request)
+
+
+def _trace(
+    run_id,
+    step_id,
+    agent,
+    kind,
+    tool,
+    input_value,
+    output,
+    cache_hit=False,
+    latency_ms=0,
+):
+    existing = list_traces(run_id)
+    if len(existing) >= max_run_steps:
+        raise HTTPException(status_code=429, detail="Run step budget reached")
+    previous_step = max((record["step_id"] for record in existing), default=0)
+    step_id = max(step_id, previous_step + 1)
+    record = {
+        "run_id": run_id,
+        "step_id": step_id,
+        "parent_step": previous_step,
+        "agent": agent,
+        "kind": kind,
+        "tool": tool,
+        "input": json.dumps(input_value, sort_keys=True),
+        "output": json.dumps(output, sort_keys=True),
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "cost_usd": 0.0,
+        "latency_ms": round(latency_ms, 2),
+        "retries": 0,
+        "model": "deterministic-rules@v1",
+        "cache_hit": cache_hit,
+        "error": None,
+        "ts": datetime.now(timezone.utc).isoformat(),
+    }
+    store_trace(run_id, record)
+    return record
+
+
+def _profile(user_id, interests=None):
+    return load_profile(user_id) or StudentProfile(
+        user_id=user_id,
+        interests=interests or [],
+    ).model_dump()
+
+
+def _auth(authorization):
+    if not authorization:
+        raise HTTPException(status_code=401, detail="Authorization required")
+    scheme, separator, token = authorization.partition(" ")
+    if not separator or scheme.lower() != "bearer" or not token.strip():
+        raise HTTPException(status_code=401, detail="Invalid authorization header")
+    user_id = load_session_user(token.strip())
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return user_id
+
+
+def _evidence_for(profile, niche=None):
+    selected = {item.strip().casefold() for item in (niche or "").split(",") if item.strip()}
+    interests = {item.casefold() for item in profile.get("interests", [])}
+    return [
+        {
+            "evidence_id": f"{card['card_id']}#c0",
+            "card_id": card["card_id"],
+            "quote": card["quote"],
+            "source": card["source"],
+            "url": card["url"],
+            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "verified": card["verified"],
+        }
+        for card in CARDS
+        if (
+            card["niche"].casefold() in selected
+            if selected
+            else (card["niche"].casefold() in interests if interests else True)
+        )
+    ]
+
+
+def _score_idea(idea, profile, evidence):
+    verified = [item for item in evidence if item.get("verified")]
+    source_count = len({item["card_id"] for item in verified})
+    platform_count = len({item["source"] for item in verified})
+    available_hours = profile["hours_per_week"] * profile["weeks_available"]
+    estimated_hours = float(idea.get("estimated_hours") or 180)
+    evidence_ids = [item["evidence_id"] for item in verified]
+    demand_score = min(5.0, 1.0 + source_count * 0.6)
+    confidence = 0.2 if not verified else min(0.9, 0.5 + source_count * 0.08)
+    return [
+        {
+            "dimension": "demand_pain",
+            "score": demand_score,
+            "confidence": confidence,
+            "evidence_ids": evidence_ids,
+            "features": {"n_sources": source_count, "n_platforms": platform_count},
+            "reason": "Synthetic fixtures are excluded from demand scoring.",
+            "rubric_version": "demand_pain@v3",
+            "model": "deterministic-fixture@v1",
+        },
+        {
+            "dimension": "competition",
+            "score": float(idea.get("competition", 2.5)),
+            "confidence": confidence,
+            "evidence_ids": evidence_ids,
+            "features": {"n_sources": source_count},
+            "reason": "Competition requires verified knowledge-base evidence.",
+            "rubric_version": "competition@v3",
+            "model": "deterministic-fixture@v1",
+        },
+        {
+            "dimension": "differentiation",
+            "score": float(idea.get("differentiation", 3.0)),
+            "confidence": confidence,
+            "evidence_ids": evidence_ids,
+            "features": {"n_sources": source_count},
+            "reason": "Differentiation requires verified competitor evidence.",
+            "rubric_version": "differentiation@v3",
+            "model": "deterministic-fixture@v1",
+        },
+        {
+            "dimension": "feasibility",
+            "score": round(min(5.0, 5 * available_hours / max(estimated_hours, 1)), 1),
+            "confidence": 0.8,
+            "evidence_ids": evidence_ids,
+            "features": {
+                "available_hours": available_hours,
+                "estimated_hours": estimated_hours,
+            },
+            "reason": "Compared estimated work with the saved student profile.",
+            "rubric_version": "feasibility@v3",
+            "model": "deterministic-profile@v1",
+        },
+        {
+            "dimension": "risk",
+            "score": float(idea.get("risk", 3.5)),
+            "confidence": confidence,
+            "evidence_ids": evidence_ids,
+            "features": {"blockers": 0},
+            "reason": "No specific blocker was supplied; verified risk evidence is pending.",
+            "rubric_version": "risk@v3",
+            "model": "deterministic-fixture@v1",
+        },
+        {
+            "dimension": "learning",
+            "score": float(idea.get("learning", 4.0)),
+            "confidence": 0.7,
+            "evidence_ids": evidence_ids,
+            "features": {"skills": profile["skills"]},
+            "reason": "Learning fit uses the submitted profile skills.",
+            "rubric_version": "learning@v3",
+            "model": "deterministic-profile@v1",
+        },
+    ]
+
+
+def _evaluation_input(idea, profile, evidence, scores, run_id, version=1, **overrides):
+    verified = [item for item in evidence if item.get("verified")]
+    available_hours = profile["hours_per_week"] * profile["weeks_available"]
+    evaluation = {
+        "idea_id": idea["id"],
+        "version": version,
+        "run_id": run_id,
+        "profile_goal": profile["goal"],
+        "scores": scores,
+        "source_count": len({item["card_id"] for item in verified}),
+        "platform_count": len({item["source"] for item in verified}),
+        "estimated_hours": float(idea.get("estimated_hours") or 180),
+        "available_hours": available_hours,
+        "evidence": evidence,
+    }
+    evaluation.update(overrides)
+    return evaluation
+
+
+def _evaluate(idea, profile, evidence, evaluation, run_id, step_id):
+    started = perf_counter()
+    rubric_version = "r5"
+    key = versioned_verdict_key(idea, profile, rubric_version, evidence)
+    result = get_cached_verdict(key)
+    cache_hit = result is not None
+    if cache_hit:
+        result["run_id"] = run_id
+        result["version"] = evaluation["version"]
+        result["cache_hit"] = True
+    else:
+        result = engine.evaluate(evaluation)
+        result["cache_hit"] = False
+        result["evidence"] = evidence
+        cache_verdict(key, result)
+    _trace(
+        run_id,
+        step_id,
+        "verdict_engine",
+        "decision",
+        "cache_hit" if cache_hit else "evaluate",
+        {"idea_id": idea["id"], "rubric_version": rubric_version},
+        {"verdict": result["verdict"], "cache_hit": cache_hit},
+        cache_hit=cache_hit,
+        latency_ms=(perf_counter() - started) * 1000,
+    )
+    return result
+
+
+def _run_response(run_id, status, **values):
+    return {"run_id": run_id, "status": status, **values}
+
+
+def _new_run(user_id, kind, payload, status, **data):
+    run_id = f"run_{uuid.uuid4().hex[:12]}"
+    save_run(run_id, user_id, kind, status, {"request": payload, **data})
+    _trace(run_id, 1, "orchestrator", "decision", "start_run", {"kind": kind}, {"status": status})
+    return run_id
+
+
+def _maybe_approval(user_id, run_id, kind, payload):
+    expected_cost = 0.35 if payload.get("deep_search") else 0.01
+    budget = float(payload.get("budget_usd", 1.0))
+    approval_required = payload.get("deep_search", False) or expected_cost > min(budget, approval_cost_threshold)
+    if expected_cost > max_run_cost:
+        raise HTTPException(status_code=422, detail="Estimated cost exceeds the configured per-run maximum")
+    if approval_required:
+        data = {
+            "request": payload,
+            "estimated_cost_usd": expected_cost,
+            "requested_budget_usd": budget,
+            "approval": "pending",
+        }
+        save_run(run_id, user_id, kind, "awaiting_approval", data)
+        _trace(
+            run_id,
+            2,
+            "orchestrator",
+            "decision",
+            "request_approval",
+            {"expected_cost_usd": expected_cost, "budget_usd": budget},
+            {"status": "awaiting_approval"},
+        )
+        return _run_response(
+            run_id,
+            "awaiting_approval",
+            approval={"expected_cost_usd": expected_cost, "requested_budget_usd": budget},
+        )
+    return None
+
+
+def _execute_discover(user_id, run_id, payload, transition):
+    started = perf_counter()
+    transition(WorkflowState.PROFILE_LOOKUP)
+    profile = _profile(user_id, payload.get("interests"))
+    transition(WorkflowState.EVIDENCE_RETRIEVAL)
+    evidence = _evidence_for(profile, payload.get("niche"))
+    _trace(
+        run_id,
+        3,
+        "knowledge_retriever",
+        "tool_call",
+        "search_kb",
+        payload,
+        {"items": len(evidence), "evidence": evidence},
+    )
+    transition(WorkflowState.IDEA_DRAFTING)
+    transition(WorkflowState.SCORING)
+    ideas = []
+    recorded_evaluations = []
+    for card in CARDS:
+        if evidence and card["card_id"] not in {item["card_id"] for item in evidence}:
+            continue
+        idea = {
+            "id": f"idea_{uuid.uuid4().hex[:10]}",
+            "title": f"{card['name']} for {profile['goal']}",
+            "description": card["quote"],
+            "niche_tags": [card["niche"]],
+            "estimated_hours": 180,
+        }
+        idea_evidence = [item for item in evidence if item["card_id"] == card["card_id"]]
+        scores = _score_idea(idea, profile, idea_evidence)
+        evaluation = _evaluation_input(idea, profile, idea_evidence, scores, run_id)
+        _trace(
+            run_id,
+            4 + len(ideas),
+            "scorer",
+            "agent",
+            "score_idea",
+            {"idea_id": idea["id"]},
+            {"scores": scores},
+        )
+        result = _evaluate(idea, profile, idea_evidence, evaluation, run_id, 4 + len(ideas))
+        save_idea_version(user_id, idea, result, evaluation)
+        ideas.append({"idea": idea, "verdict": result})
+        recorded_evaluations.append({"idea": idea, "input": evaluation})
+    ideas.sort(key=lambda item: item["verdict"]["score"], reverse=True)
+    response = {"ideas": ideas}
+    save_run(
+        run_id,
+        user_id,
+        "discover",
+        "completed",
+        {
+            "result": response,
+            "request": payload,
+            "recorded_evaluations": recorded_evaluations,
+            "budget": {
+                "cost_limit_usd": payload["budget_usd"],
+                "estimated_cost_usd": 0.35 if payload["deep_search"] else 0.01,
+                "actual_cost_usd": 0.0,
+                "tokens_used": 0,
+                "pages_used": 0,
+                "steps_used": len(list_traces(run_id)) + 1,
+            },
+        },
+    )
+    transition(WorkflowState.RESULT)
+    _trace(
+        run_id,
+        4 + len(ideas),
+        "orchestrator",
+        "decision",
+        "complete_discover",
+        {"ideas": len(ideas)},
+        {"status": "completed"},
+        latency_ms=(perf_counter() - started) * 1000,
+    )
+    return _run_response(run_id, "completed", **response)
+
+
+def _execute_validate(user_id, run_id, payload, transition):
+    started = perf_counter()
+    transition(WorkflowState.CLARIFY)
+    profile = _profile(user_id)
+    idea = dict(payload["idea"])
+    idea["id"] = idea.get("id") or f"idea_{uuid.uuid4().hex[:10]}"
+    transition(WorkflowState.EVIDENCE_RETRIEVAL)
+    evidence = _evidence_for(profile, ", ".join(idea.get("niche_tags", [])))
+    _trace(
+        run_id,
+        3,
+        "knowledge_retriever",
+        "tool_call",
+        "search_kb",
+        {"niche_tags": idea.get("niche_tags", [])},
+        {"items": len(evidence), "evidence": evidence},
+    )
+    scores = _score_idea(idea, profile, evidence)
+    evaluation = _evaluation_input(idea, profile, evidence, scores, run_id)
+    transition(WorkflowState.SCORING)
+    _trace(
+        run_id,
+        4,
+        "scorer",
+        "agent",
+        "score_idea",
+        {"idea_id": idea["id"]},
+        {"scores": scores},
+    )
+    result = _evaluate(idea, profile, evidence, evaluation, run_id, 4)
+    transition(WorkflowState.VERDICT)
+    save_idea_version(user_id, idea, result, evaluation)
+    save_run(
+        run_id,
+        user_id,
+        "validate",
+        "completed",
+        {
+            "result": result,
+            "request": payload,
+            "recorded_evaluations": [{"idea": idea, "input": evaluation}],
+            "budget": {
+                "cost_limit_usd": payload["budget_usd"],
+                "estimated_cost_usd": 0.35 if payload["deep_search"] else 0.01,
+                "actual_cost_usd": 0.0,
+                "tokens_used": 0,
+                "pages_used": 0,
+                "steps_used": len(list_traces(run_id)) + 1,
+            },
+        },
+    )
+    transition(WorkflowState.RESULT)
+    _trace(
+        run_id,
+        5,
+        "verdict_engine",
+        "decision",
+        "complete_validate",
+        {"idea_id": idea["id"]},
+        {"status": "completed"},
+        latency_ms=(perf_counter() - started) * 1000,
+    )
+    return _run_response(run_id, "completed", result=result)
+
+
+def _run_workflow(user_id, run_id, kind, payload):
+    save_run(run_id, user_id, kind, "running", {"request": payload})
+    _trace(
+        run_id,
+        2,
+        "orchestrator",
+        "decision",
+        "workflow_started",
+        {"kind": kind},
+        {"status": "running", "state": WorkflowState.INTAKE.value},
+    )
+    machine = WorkflowStateMachine(kind)
+
+    def transition(next_state):
+        previous = machine.state
+        state = machine.transition(next_state)
+        _trace(
+            run_id,
+            len(list_traces(run_id)) + 1,
+            "orchestrator",
+            "decision",
+            "state_transition",
+            {"from": previous.value},
+            {"to": state.value},
+        )
+
+    try:
+        if kind == "discover":
+            return _execute_discover(user_id, run_id, payload, transition)
+        return _execute_validate(user_id, run_id, payload, transition)
+    except Exception as exc:
+        if machine.state not in {WorkflowState.RESULT, WorkflowState.FAILED}:
+            try:
+                transition(WorkflowState.FAILED)
+            except HTTPException:
+                logger.exception("Could not record failure transition for run %s", run_id)
+        save_run(run_id, user_id, kind, "failed", {"error": str(exc)})
+        logger.exception("Workflow failed for run %s", run_id)
+        raise
 
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    page = Path(__file__).with_name("index.html")
-    return page.read_text(encoding="utf-8")
+    return Path(__file__).with_name("index.html").read_text(encoding="utf-8")
 
 
 @app.post("/auth/register")
@@ -42,9 +568,9 @@ def register(payload: RegisterRequest):
     try:
         user_id = create_user(payload.email, payload.password)
     except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    token = secrets.token_urlsafe(24)
-    tokens[token] = user_id
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    token = secrets.token_urlsafe(32)
+    create_session(token, user_id)
     return {"token": token, "user_id": user_id}
 
 
@@ -52,153 +578,488 @@ def register(payload: RegisterRequest):
 def login(payload: LoginRequest):
     user_id = authenticate_user(payload.email, payload.password)
     if not user_id:
-        raise HTTPException(401, "Invalid email or password")
-    token = secrets.token_urlsafe(24)
-    tokens[token] = user_id
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    token = secrets.token_urlsafe(32)
+    create_session(token, user_id)
     return {"token": token, "user_id": user_id}
-
-
-def auth(authorization: str | None):
-    if not authorization:
-        raise HTTPException(401, "Authorization required")
-    token = authorization.replace("Bearer ", "")
-    user_id = tokens.get(token)
-    if not user_id:
-        raise HTTPException(401, "Invalid token")
-    return user_id
 
 
 @app.get("/profile")
 def get_profile(authorization: str | None = Header(default=None)):
-    user_id = auth(authorization)
-    profile = load_profile(user_id)
-    return profile or {"user_id": user_id, "skills": [], "hours_per_week": 10, "weeks_available": 12, "team_size": 2, "compute": "laptop", "goal": "course_project", "interests": []}
+    user_id = _auth(authorization)
+    return _profile(user_id)
 
 
 @app.put("/profile")
 def update_profile(payload: StudentProfile, authorization: str | None = Header(default=None)):
-    user_id = auth(authorization)
+    user_id = _auth(authorization)
     payload.user_id = user_id
     store_profile(payload)
     return payload
 
 
-def trace(run_id, step_id, agent, kind, tool, input_value, output, latency=20):
-    traces.setdefault(run_id, []).append({
-        "run_id": run_id, "step_id": step_id, "parent_step": max(0, step_id - 1),
-        "agent": agent, "kind": kind, "tool": tool, "input": json.dumps(input_value),
-        "output": json.dumps(output), "tokens_in": 120, "tokens_out": 80,
-        "cost_usd": 0.0002, "latency_ms": latency, "retries": 0,
-        "model": "heuristic-scorer@v1", "cache_hit": False, "error": None,
-        "ts": datetime.now(timezone.utc).isoformat(),
-    })
+@app.post("/discover", status_code=202)
+def discover(
+    payload: DiscoverRequest,
+    background_tasks: BackgroundTasks,
+    authorization: str | None = Header(default=None),
+):
+    user_id = _auth(authorization)
+    request_data = payload.model_dump()
+    run_id = _new_run(user_id, "discover", request_data, "running")
+    pending = _maybe_approval(user_id, run_id, "discover", request_data)
+    if pending:
+        return pending
+    background_tasks.add_task(_run_workflow, user_id, run_id, "discover", request_data)
+    return _run_response(run_id, "running")
 
 
-def score_idea(idea, profile):
-    evidence = [card for card in CARDS if card["niche"] in profile.get("interests", []) or not profile.get("interests")]
-    evidence = evidence[:3]
-    available = profile["hours_per_week"] * profile["weeks_available"]
-    estimate = float(idea.get("estimated_hours", max(50, 12 * profile["team_size"])))
-    base = min(5, 2 + len(evidence) * 0.55)
-    feasibility = min(5, 5 * available / max(estimate, 1))
-    scores = [
-        {"dimension": "demand_pain", "score": round(base, 1), "confidence": 0.72 if evidence else 0.2, "evidence_ids": [f"{c['card_id']}#c0" for c in evidence], "features": {"n_sources": len(evidence)}, "reason": "Demand supported by public examples.", "rubric_version": "demand_pain@v3", "model": "heuristic-scorer@v1"},
-        {"dimension": "competition", "score": float(idea.get("competition", 2.5)), "confidence": 0.68, "evidence_ids": [f"{c['card_id']}#c0" for c in evidence], "features": {"n_sources": len(evidence)}, "reason": "Room for entry based on the available market evidence.", "rubric_version": "competition@v3", "model": "heuristic-scorer@v1"},
-        {"dimension": "differentiation", "score": float(idea.get("differentiation", 3.0)), "confidence": 0.65, "evidence_ids": [f"{c['card_id']}#c0" for c in evidence], "features": {"n_sources": len(evidence)}, "reason": "Differentiation reflects the proposed segment gap.", "rubric_version": "differentiation@v3", "model": "heuristic-scorer@v1"},
-        {"dimension": "feasibility", "score": round(feasibility, 1), "confidence": 0.82, "evidence_ids": [f"{c['card_id']}#c0" for c in evidence], "features": {"available_hours": available, "estimated_hours": estimate}, "reason": "Feasibility compares estimated work to the student profile.", "rubric_version": "feasibility@v3", "model": "heuristic-scorer@v1"},
-        {"dimension": "risk", "score": float(idea.get("risk", 3.5)), "confidence": 0.75, "evidence_ids": [f"{c['card_id']}#c0" for c in evidence], "features": {"blockers": 0}, "reason": "No known blocker was supplied.", "rubric_version": "risk@v3", "model": "heuristic-scorer@v1"},
-        {"dimension": "learning", "score": float(idea.get("learning", 4.0)), "confidence": 0.76, "evidence_ids": [f"{c['card_id']}#c0" for c in evidence], "features": {"skills": profile["skills"]}, "reason": "Learning value reflects the profile goal and skills.", "rubric_version": "learning@v3", "model": "heuristic-scorer@v1"},
-    ]
-    return scores, evidence
-
-
-@app.post("/discover")
-def discover(payload: dict, authorization: str | None = Header(default=None)):
-    user_id = auth(authorization)
-    profile = load_profile(user_id) or {"user_id": user_id, "skills": [], "hours_per_week": 10, "weeks_available": 12, "team_size": 2, "compute": "laptop", "goal": "course_project", "interests": payload.get("interests", [])}
-    run_id = f"run_{uuid.uuid4().hex[:8]}"
-    trace(run_id, 1, "orchestrator", "decision", "start_discover", payload, {"status": "running"})
-    ideas = []
-    for index, card in enumerate(CARDS[:3]):
-        idea = {"id": f"idea_{uuid.uuid4().hex[:6]}", "title": f"{card['name']} for {profile['goal']}", "description": card["quote"], "niche_tags": [card["niche"]], "estimated_hours": 180}
-        scores, evidence = score_idea(idea, profile)
-        result = engine.evaluate({"idea_id": idea["id"], "version": 1, "run_id": run_id, "profile_goal": profile["goal"], "scores": scores, "source_count": len(evidence), "platform_count": len({c["source"] for c in evidence}), "estimated_hours": idea["estimated_hours"], "available_hours": profile["hours_per_week"] * profile["weeks_available"], "evidence": evidence})
-        result["evidence"] = evidence
-        ideas.append({"idea": idea, "verdict": result})
-    runs[run_id] = {"id": run_id, "kind": "discover", "status": "completed", "result": ideas}
-    trace(run_id, 2, "result", "decision", "rank_ideas", {"count": len(ideas)}, {"status": "completed"})
-    return {"run_id": run_id, "ideas": sorted(ideas, key=lambda item: item["verdict"]["score"], reverse=True)}
-
-
-@app.post("/validate")
-def validate(payload: dict, authorization: str | None = Header(default=None)):
-    user_id = auth(authorization)
-    profile = load_profile(user_id) or {"user_id": user_id, "skills": [], "hours_per_week": 10, "weeks_available": 12, "team_size": 2, "compute": "laptop", "goal": "course_project", "interests": []}
-    run_id = f"run_{uuid.uuid4().hex[:8]}"
-    idea = payload.get("idea", {})
-    idea.setdefault("id", f"idea_{uuid.uuid4().hex[:6]}")
-    trace(run_id, 1, "orchestrator", "tool_call", "retrieve_evidence", idea, {"status": "retrieved"})
-    scores, evidence = score_idea(idea, profile)
-    trace(run_id, 2, "competition_scorer", "llm_call", "score", {"dimension": "competition"}, scores[1])
-    result = engine.evaluate({"idea_id": idea["id"], "version": payload.get("version", 1), "run_id": run_id, "profile_goal": payload.get("goal", profile["goal"]), "scores": scores, "source_count": payload.get("source_count", len(evidence)), "platform_count": payload.get("platform_count", len({c["source"] for c in evidence})), "estimated_hours": payload.get("estimated_hours", idea.get("estimated_hours", 180)), "available_hours": payload.get("available_hours", profile["hours_per_week"] * profile["weeks_available"]), "duplicate": payload.get("duplicate"), "risk_blocker": payload.get("risk_blocker")})
-    result["evidence"] = evidence
-    runs[run_id] = {"id": run_id, "kind": "validate", "status": "completed", "result": result}
-    trace(run_id, 3, "verdict_engine", "decision", "/verdict", {"idea_id": idea["id"]}, result)
-    return {"run_id": run_id, "result": result}
+@app.post("/validate", status_code=202)
+def validate(
+    payload: ValidateRequest,
+    background_tasks: BackgroundTasks,
+    authorization: str | None = Header(default=None),
+):
+    user_id = _auth(authorization)
+    request_data = payload.model_dump(exclude_none=True)
+    run_id = _new_run(user_id, "validate", request_data, "running")
+    if not request_data["idea"].get("estimated_hours"):
+        save_run(
+            run_id,
+            user_id,
+            "validate",
+            "awaiting_answer",
+            {
+                "request": request_data,
+                "question": "How many total build hours do you estimate for this idea?",
+            },
+        )
+        _trace(
+            run_id,
+            2,
+            "intake",
+            "decision",
+            "clarify_hours",
+            {"field": "estimated_hours"},
+            {"status": "awaiting_answer"},
+        )
+        return _run_response(
+            run_id,
+            "awaiting_answer",
+            question="How many total build hours do you estimate for this idea?",
+        )
+    pending = _maybe_approval(user_id, run_id, "validate", request_data)
+    if pending:
+        return pending
+    background_tasks.add_task(_run_workflow, user_id, run_id, "validate", request_data)
+    return _run_response(run_id, "running")
 
 
 @app.get("/runs/{run_id}")
-def run_status(run_id: str):
-    if run_id not in runs:
-        raise HTTPException(404, "Run not found")
-    return runs[run_id]
+def run_status(run_id: str, authorization: str | None = Header(default=None)):
+    user_id = _auth(authorization)
+    run = load_run(run_id, user_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return run
+
+
+def _run_replay(user_id, replay_run_id, source_run):
+    save_run(
+        replay_run_id,
+        user_id,
+        "replay",
+        "running",
+        {"request": {"source_run_id": source_run["id"]}},
+    )
+    _trace(
+        replay_run_id,
+        2,
+        "orchestrator",
+        "decision",
+        "replay_started",
+        {"source_run_id": source_run["id"]},
+        {"status": "running"},
+    )
+    try:
+        traces = list_traces(source_run["id"])
+        retrieval = next((record for record in traces if record["tool"] == "search_kb"), None)
+        if retrieval is None:
+            raise ValueError("Source run has no recorded evidence retrieval result")
+        retrieved_evidence = json.loads(retrieval["output"]).get("evidence")
+        if not isinstance(retrieved_evidence, list):
+            raise ValueError("Source run has invalid recorded evidence")
+        evidence_by_id = {item["evidence_id"]: item for item in retrieved_evidence}
+        scores_by_idea = {
+            json.loads(record["input"])["idea_id"]: json.loads(record["output"])["scores"]
+            for record in traces
+            if record["tool"] == "score_idea"
+        }
+        replayed = []
+        for recorded in source_run["recorded_evaluations"]:
+            idea = recorded["idea"]
+            evaluation = dict(recorded["input"])
+            evidence_ids = [item["evidence_id"] for item in evaluation.get("evidence", [])]
+            if not set(evidence_ids).issubset(evidence_by_id):
+                raise ValueError("Source run is missing evidence needed for replay")
+            evaluation["evidence"] = [evidence_by_id[eid] for eid in evidence_ids]
+            evaluation["scores"] = scores_by_idea[idea["id"]]
+            evaluation["run_id"] = replay_run_id
+            result = engine.evaluate(evaluation)
+            result["evidence"] = evaluation["evidence"]
+            result["cache_hit"] = False
+            _trace(
+                replay_run_id,
+                len(list_traces(replay_run_id)) + 1,
+                "orchestrator",
+                "decision",
+                "replay_recorded_evaluation",
+                {"source_run_id": source_run["id"], "idea_id": idea["id"]},
+                {"verdict": result["verdict"], "score": result["score"]},
+            )
+            replayed.append({"idea": idea, "verdict": result})
+        response = {
+            "source_run_id": source_run["id"],
+            "results": replayed,
+        }
+        save_run(
+            replay_run_id,
+            user_id,
+            "replay",
+            "completed",
+            {"request": {"source_run_id": source_run["id"]}, "result": response},
+        )
+        _trace(
+            replay_run_id,
+            len(list_traces(replay_run_id)) + 1,
+            "orchestrator",
+            "decision",
+            "replay_completed",
+            {"source_run_id": source_run["id"]},
+            {"status": "completed"},
+        )
+    except Exception as exc:
+        save_run(replay_run_id, user_id, "replay", "failed", {"error": str(exc)})
+        logger.exception("Replay failed for run %s", replay_run_id)
+
+
+@app.post("/runs/{run_id}/replay", status_code=202)
+def replay_run(
+    run_id: str,
+    background_tasks: BackgroundTasks,
+    authorization: str | None = Header(default=None),
+):
+    user_id = _auth(authorization)
+    source = load_run(run_id, user_id)
+    if not source:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if source["kind"] not in {"discover", "validate"} or source["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Only completed Discover or Validate runs can be replayed")
+    if "recorded_evaluations" not in source:
+        raise HTTPException(status_code=409, detail="This run does not contain replayable results")
+    replay_id = _new_run(user_id, "replay", {"source_run_id": run_id}, "running")
+    background_tasks.add_task(_run_replay, user_id, replay_id, source)
+    return _run_response(replay_id, "running", source_run_id=run_id)
 
 
 @app.get("/runs/{run_id}/events")
-def run_events(run_id: str):
-    def stream():
-        for item in traces.get(run_id, []):
-            yield f"data: {json.dumps(item)}\n\n"
+async def run_events(run_id: str, authorization: str | None = Header(default=None)):
+    user_id = _auth(authorization)
+    if not load_run(run_id, user_id):
+        raise HTTPException(status_code=404, detail="Run not found")
+
+    async def stream():
+        emitted = 0
+        while True:
+            records = list_traces(run_id)
+            for record in records[emitted:]:
+                yield f"data: {json.dumps(record)}\n\n"
+            emitted = len(records)
+            run = load_run(run_id, user_id)
+            if not run or run["status"] not in {"running"}:
+                break
+            await asyncio.sleep(0.25)
+
     return StreamingResponse(stream(), media_type="text/event-stream")
 
 
 @app.post("/runs/{run_id}/answer")
-def answer(run_id: str, payload: dict):
-    return {"run_id": run_id, "answer": payload, "status": "accepted"}
+def answer(
+    run_id: str,
+    payload: AnswerRequest,
+    background_tasks: BackgroundTasks,
+    authorization: str | None = Header(default=None),
+):
+    user_id = _auth(authorization)
+    run = load_run(run_id, user_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if run["status"] != "awaiting_answer":
+        raise HTTPException(status_code=409, detail="Run is not waiting for an answer")
+    try:
+        hours = float(payload.answer.strip().lower().removesuffix("hours").strip())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Answer must include an estimated number of hours") from exc
+    if not 1 <= hours <= 100_000:
+        raise HTTPException(status_code=422, detail="Estimated hours must be between 1 and 100000")
+    request_data = run["request"]
+    request_data["idea"]["estimated_hours"] = hours
+    pending = _maybe_approval(user_id, run_id, "validate", request_data)
+    if pending:
+        return pending
+    background_tasks.add_task(_run_workflow, user_id, run_id, "validate", request_data)
+    return _run_response(run_id, "running")
 
 
 @app.post("/runs/{run_id}/approve")
-def approve(run_id: str, payload: dict):
-    return {"run_id": run_id, "decision": payload.get("decision", "approve"), "status": "accepted"}
+def approve(
+    run_id: str,
+    payload: ApprovalRequest,
+    background_tasks: BackgroundTasks,
+    authorization: str | None = Header(default=None),
+):
+    user_id = _auth(authorization)
+    run = load_run(run_id, user_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if run["status"] != "awaiting_approval":
+        raise HTTPException(status_code=409, detail="Run is not waiting for approval")
+    if payload.decision == "decline":
+        save_run(run_id, user_id, run["kind"], "declined", {"request": run["request"]})
+        _trace(run_id, 3, "orchestrator", "decision", "approval_declined", {}, {"status": "declined"})
+        return _run_response(run_id, "declined")
+    estimated = float(run["estimated_cost_usd"])
+    approved_budget = (
+        payload.approved_budget_usd
+        if payload.approved_budget_usd is not None
+        else float(run["requested_budget_usd"])
+    )
+    if approved_budget < estimated:
+        raise HTTPException(status_code=422, detail="Approved budget is below the estimated cost")
+    if approved_budget > max_run_cost:
+        raise HTTPException(status_code=422, detail="Approved budget exceeds the configured per-run maximum")
+    request_data = run["request"]
+    request_data["budget_usd"] = approved_budget
+    _trace(run_id, 3, "orchestrator", "decision", "approval_granted", {"budget_usd": approved_budget}, {"status": "approved"})
+    background_tasks.add_task(_run_workflow, user_id, run_id, run["kind"], request_data)
+    return _run_response(run_id, "running")
 
 
 @app.get("/runs/{run_id}/trace")
-def run_trace(run_id: str):
-    return traces.get(run_id, [])
+def run_trace(run_id: str, authorization: str | None = Header(default=None)):
+    user_id = _auth(authorization)
+    if not load_run(run_id, user_id):
+        raise HTTPException(status_code=404, detail="Run not found")
+    return list_traces(run_id)
+
+
+@app.get("/runs")
+def runs(authorization: str | None = Header(default=None)):
+    return {"runs": list_runs(_auth(authorization))}
 
 
 @app.get("/ideas")
-def ideas():
-    return {"ideas": list({item["id"]: item for run in runs.values() for item in ([run["result"]] if isinstance(run["result"], dict) else [x["idea"] for x in run["result"]])}.values())}
+def ideas(authorization: str | None = Header(default=None)):
+    return {"ideas": list_ideas(_auth(authorization))}
+
+
+@app.get("/ideas/{idea_id}/versions")
+def idea_versions(idea_id: str, authorization: str | None = Header(default=None)):
+    versions = list_idea_versions(_auth(authorization), idea_id)
+    if versions is None:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    return {"idea_id": idea_id, "versions": versions}
+
+
+@app.get("/ideas/{idea_id}")
+def idea_detail(idea_id: str, authorization: str | None = Header(default=None)):
+    idea = load_idea(_auth(authorization), idea_id)
+    if not idea:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    return idea
+
+
+@app.get("/compare")
+def compare_ideas(
+    first_id: str = Query(min_length=1),
+    second_id: str = Query(min_length=1),
+    authorization: str | None = Header(default=None),
+):
+    user_id = _auth(authorization)
+    first = list_idea_versions(user_id, first_id)
+    second = list_idea_versions(user_id, second_id)
+    if not first or not second:
+        raise HTTPException(status_code=404, detail="Both ideas must exist for this user")
+    first_verdict = first[-1]["verdict"]
+    second_verdict = second[-1]["verdict"]
+    return {
+        "first": {"idea": first[-1]["idea"], "verdict": first_verdict},
+        "second": {"idea": second[-1]["idea"], "verdict": second_verdict},
+        "dimensions": {
+            dimension: {
+                "first": next(item["score"] for item in first_verdict["scores"] if item["dimension"] == dimension),
+                "second": next(item["score"] for item in second_verdict["scores"] if item["dimension"] == dimension),
+            }
+            for dimension in DIMENSIONS
+        },
+    }
+
+
+def _latest_idea_version(user_id, idea_id):
+    versions = list_idea_versions(user_id, idea_id)
+    if not versions:
+        raise HTTPException(status_code=404, detail="Idea not found")
+    return versions[-1]
+
+
+def _apply_whatif(user_id, idea_id, dimension, score):
+    latest = _latest_idea_version(user_id, idea_id)
+    evaluation = latest["input"]
+    if not evaluation:
+        raise HTTPException(status_code=409, detail="This idea version cannot be recalculated")
+    evaluation = dict(evaluation)
+    evaluation["version"] = latest["version"]
+    run_id = f"run_{uuid.uuid4().hex[:12]}"
+    save_run(run_id, user_id, "whatif", "running", {"source_idea_id": idea_id})
+    _trace(run_id, 1, "orchestrator", "decision", "start_whatif", {"idea_id": idea_id}, {"status": "running"})
+    evaluation["run_id"] = run_id
+    try:
+        result = engine.what_if({**evaluation, "dimension": dimension, "score": score})
+    except ValueError as exc:
+        save_run(run_id, user_id, "whatif", "failed", {"error": str(exc)})
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    result["evidence"] = evaluation.get("evidence", [])
+    updated_idea = dict(latest["idea"])
+    updated_evaluation = dict(evaluation)
+    updated_evaluation["version"] = result["version"]
+    updated_evaluation["scores"] = result["scores"]
+    save_idea_version(user_id, updated_idea, result, updated_evaluation)
+    save_run(run_id, user_id, "whatif", "completed", {"result": result})
+    _trace(
+        run_id,
+        2,
+        "verdict_engine",
+        "decision",
+        "complete_whatif",
+        {"idea_id": idea_id, "dimension": dimension, "score": score},
+        {"version": result["version"], "verdict": result["verdict"]},
+    )
+    return result
 
 
 @app.post("/whatif")
-def what_if(payload: dict):
-    return engine.what_if(payload)
+def what_if(payload: WhatIfRequest, authorization: str | None = Header(default=None)):
+    user_id = _auth(authorization)
+    return _apply_whatif(user_id, payload.idea_id, payload.dimension, payload.score)
 
 
-@app.post("/challenge")
-def challenge(payload: dict):
-    claim = payload.get("claim", "")
-    evidence_ids = payload.get("evidence_ids", [])
-    supported = bool(evidence_ids)
-    return {"claim": claim, "status": "supported" if supported else "unsupported", "evidence_ids": evidence_ids, "defense": "The claim cites retrieved evidence." if supported else "No evidence id was provided."}
+@app.post("/ideas/{idea_id}/whatif")
+def idea_what_if(idea_id: str, payload: WhatIfRequest, authorization: str | None = Header(default=None)):
+    if payload.idea_id != idea_id:
+        raise HTTPException(status_code=422, detail="Path idea_id must match request idea_id")
+    user_id = _auth(authorization)
+    return _apply_whatif(user_id, idea_id, payload.dimension, payload.score)
+
+
+@app.post("/ideas/{idea_id}/challenge")
+def challenge(
+    idea_id: str,
+    payload: ChallengeRequest,
+    authorization: str | None = Header(default=None),
+):
+    user_id = _auth(authorization)
+    if payload.idea_id != idea_id:
+        raise HTTPException(status_code=422, detail="Path idea_id must match request idea_id")
+    latest = _latest_idea_version(user_id, idea_id)
+    evaluation = latest["input"]
+    result = check_claim(payload.claim, payload.evidence_ids, evaluation.get("evidence", []))
+    run_id = f"run_{uuid.uuid4().hex[:12]}"
+    save_run(run_id, user_id, "challenge", "running", {"source_idea_id": idea_id})
+    _trace(
+        run_id,
+        1,
+        "critic",
+        "decision",
+        "check_claim",
+        {"idea_id": idea_id, "dimension": payload.dimension, "claim": payload.claim},
+        {"supported": result["supported"]},
+    )
+    if not result["supported"]:
+        save_run(run_id, user_id, "challenge", "completed", {"result": result})
+        return {"idea_id": idea_id, "run_id": run_id, "status": "unsupported", **result}
+
+    updated_evaluation = dict(evaluation)
+    updated_evaluation["run_id"] = run_id
+    scores = [dict(item) for item in evaluation["scores"]]
+    target = next(item for item in scores if item["dimension"] == payload.dimension)
+    target["score"] = max(0.0, float(target["score"]) - 0.5)
+    target["confidence"] = max(0.0, float(target["confidence"]) - 0.1)
+    updated_evaluation["scores"] = scores
+    updated_evaluation["version"] = latest["version"] + 1
+    updated = engine.evaluate(updated_evaluation)
+    updated["evidence"] = evaluation.get("evidence", [])
+    updated_idea = dict(latest["idea"])
+    updated_evaluation["version"] = updated["version"]
+    save_idea_version(user_id, updated_idea, updated, updated_evaluation)
+    save_run(run_id, user_id, "challenge", "completed", {"result": updated})
+    _trace(
+        run_id,
+        2,
+        "verdict_engine",
+        "decision",
+        "apply_challenge",
+        {"idea_id": idea_id, "dimension": payload.dimension},
+        {"version": updated["version"], "verdict": updated["verdict"]},
+    )
+    return {
+        "idea_id": idea_id,
+        "run_id": run_id,
+        "status": "accepted",
+        "result": result,
+        "verdict": updated,
+    }
+
+
+@app.post("/critic/check")
+def critic_check(
+    payload: PublicCriticRequest,
+    authorization: str | None = Header(default=None),
+):
+    user_id = _auth(authorization)
+    latest = _latest_idea_version(user_id, payload.idea_id)
+    evidence = latest["input"].get("evidence", [])
+    return {
+        "results": [
+            {
+                "claim": claim.text,
+                **check_claim(claim.text, claim.evidence_ids, evidence),
+            }
+            for claim in payload.claims
+        ]
+    }
 
 
 @app.get("/metrics")
-def metrics():
-    completed = len(runs)
-    return {"runs_completed": completed, "trace_records": sum(len(items) for items in traces.values()), "cache_hit_rate": 0.0}
+def metrics(authorization: str | None = Header(default=None)):
+    user_id = _auth(authorization)
+    user_runs = list_runs(user_id)
+    records = [
+        record
+        for run in user_runs
+        for record in list_traces(run["id"])
+    ]
+    cache_hits = sum(bool(record.get("cache_hit")) for record in records)
+    return {
+        "runs_completed": sum(run["status"] == "completed" for run in user_runs),
+        "trace_records": len(records),
+        "cache_hit_rate": cache_hits / len(records) if records else 0.0,
+        "cost_usd_total": sum(float(record.get("cost_usd", 0)) for record in records),
+        "average_latency_ms": (
+            sum(float(record.get("latency_ms", 0)) for record in records) / len(records)
+            if records else 0.0
+        ),
+        "approvals_pending": sum(run["status"] == "awaiting_approval" for run in user_runs),
+    }
 
 
 @app.get("/health")
@@ -208,4 +1069,15 @@ def health():
 
 @app.get("/ready")
 def ready():
-    return {"status": "ready", "database": "sqlite"}
+    try:
+        database_ready()
+        if cache_configured():
+            cache_ready()
+    except Exception as exc:
+        logger.exception("Gateway dependency readiness check failed")
+        raise HTTPException(status_code=503, detail="Gateway dependency is not ready") from exc
+    return {
+        "status": "ready",
+        "database": "reachable",
+        "cache": "reachable" if cache_configured() else "disabled",
+    }
