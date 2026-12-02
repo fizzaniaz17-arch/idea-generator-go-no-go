@@ -5,12 +5,22 @@ from pydantic import BaseModel, Field
 class StudentProfile(BaseModel):
     user_id: str
     skills: list[str] = Field(default_factory=list)
-    hours_per_week: float = 10
-    weeks_available: int = 12
-    team_size: int = 2
+    hours_per_week: float = Field(default=10, ge=1, le=168)
+    weeks_available: int = Field(default=12, ge=1, le=52)
+    team_size: int = Field(default=2, ge=1, le=20)
     compute: Literal["laptop", "free_gpu", "paid"] = "laptop"
     goal: Literal["startup", "portfolio", "course_project"] = "course_project"
     interests: list[str] = Field(default_factory=list)
+
+
+class RegisterRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=8, max_length=128)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=8, max_length=128)
 
 
 class EvidenceItem(BaseModel):

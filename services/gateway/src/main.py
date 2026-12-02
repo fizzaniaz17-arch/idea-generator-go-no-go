@@ -1,17 +1,24 @@
 import json
 import secrets
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse, StreamingResponse
 
-from services.common.schemas import StudentProfile
-from services.common.storage import init_db, load_profile, store_profile
+from services.common.schemas import LoginRequest, RegisterRequest, StudentProfile
+from services.common.storage import authenticate_user, create_user, init_db, load_profile, store_profile
 from services.verdict.src.engine import VerdictEngine
 
-app = FastAPI(title="Idea Generator Gateway")
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(title="Idea Generator Gateway", lifespan=lifespan)
 engine = VerdictEngine()
 tokens: dict[str, str] = {}
 runs: dict[str, dict] = {}
@@ -24,11 +31,6 @@ CARDS = [
 ]
 
 
-@app.on_event("startup")
-def startup():
-    init_db()
-
-
 @app.get("/", response_class=HTMLResponse)
 def index():
     page = Path(__file__).with_name("index.html")
@@ -36,16 +38,21 @@ def index():
 
 
 @app.post("/auth/register")
-def register(payload: dict):
-    user_id = payload.get("user_id") or f"u_{uuid.uuid4().hex[:8]}"
+def register(payload: RegisterRequest):
+    try:
+        user_id = create_user(payload.email, payload.password)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     token = secrets.token_urlsafe(24)
     tokens[token] = user_id
     return {"token": token, "user_id": user_id}
 
 
 @app.post("/auth/login")
-def login(payload: dict):
-    user_id = payload.get("user_id", "demo")
+def login(payload: LoginRequest):
+    user_id = authenticate_user(payload.email, payload.password)
+    if not user_id:
+        raise HTTPException(401, "Invalid email or password")
     token = secrets.token_urlsafe(24)
     tokens[token] = user_id
     return {"token": token, "user_id": user_id}

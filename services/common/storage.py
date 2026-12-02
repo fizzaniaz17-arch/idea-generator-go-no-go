@@ -1,5 +1,7 @@
 import json
 import sqlite3
+import hashlib
+import secrets
 from pathlib import Path
 
 
@@ -16,6 +18,12 @@ def init_db():
     with get_connection() as db:
         db.executescript(
             """
+            CREATE TABLE IF NOT EXISTS users (
+              id TEXT PRIMARY KEY,
+              email TEXT UNIQUE NOT NULL,
+              password_hash TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS profiles (
               user_id TEXT PRIMARY KEY,
               data TEXT NOT NULL,
@@ -57,3 +65,42 @@ def load_profile(user_id):
     with get_connection() as db:
         row = db.execute("SELECT data FROM profiles WHERE user_id=?", (user_id,)).fetchone()
     return json.loads(row["data"]) if row else None
+
+
+def hash_password(password):
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
+    return f"{salt}${digest.hex()}"
+
+
+def verify_password(password, stored_hash):
+    try:
+        salt, digest = stored_hash.split("$", 1)
+    except ValueError:
+        return False
+    candidate = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
+    return secrets.compare_digest(candidate.hex(), digest)
+
+
+def create_user(email, password):
+    user_id = f"u_{secrets.token_hex(6)}"
+    with get_connection() as db:
+        try:
+            db.execute(
+                "INSERT INTO users(id,email,password_hash,created_at) VALUES(?,?,?,datetime('now'))",
+                (user_id, email.strip().lower(), hash_password(password)),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("Email is already registered") from exc
+    return user_id
+
+
+def authenticate_user(email, password):
+    with get_connection() as db:
+        row = db.execute(
+            "SELECT id,password_hash FROM users WHERE email=?",
+            (email.strip().lower(),),
+        ).fetchone()
+    if not row or not verify_password(password, row["password_hash"]):
+        return None
+    return row["id"]
