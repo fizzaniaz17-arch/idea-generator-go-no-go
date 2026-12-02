@@ -176,3 +176,5 @@ The following must be completed jointly and evidenced at submission:
 - Report, screenshots, AI-usage log, design decisions, and contribution table
 
 See [the detailed team work plan](TEAM_WORK_PLAN.md) and [architecture decisions](docs/decisions/) before starting.
+
+Member 1 should follow [MEMBER1_ROADMAP.md](MEMBER1_ROADMAP.md) for issue, branch, test and pull-request sequencing.
