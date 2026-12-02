@@ -5,9 +5,10 @@ endpoint accepts a source (`hackernews` or `github`), an approved resource name 
 its parameters. Destinations are built from fixed source-specific endpoint templates;
 callers cannot select a host or arbitrary API path. It then enforces robots.txt
 policy, per-host request spacing, response timeout and size limits, and a short
-in-memory cache. Redirects are not followed. Fetched text is screened for common
-model-directed instruction patterns; downstream agents must still treat all fetched
-content as untrusted data.
+in-memory cache. Redirects are not followed. Fetched text is screened for common model-directed
+instruction patterns. JSON responses are parsed and cleaned field-by-field so
+screening does not break their structure; downstream agents must still treat all
+fetched content as untrusted data.
 
 Example request:
 

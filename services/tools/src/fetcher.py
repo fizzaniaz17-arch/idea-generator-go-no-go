@@ -1,3 +1,4 @@
+import json
 import re
 import threading
 import time
@@ -39,6 +40,28 @@ def sanitize_fetched_text(text: str) -> str:
         if not any(pattern.search(line) for pattern in _MODEL_DIRECTIVE_PATTERNS)
     ]
     return "\n".join(safe_lines)
+
+
+def sanitize_fetched_response(text: str, content_type: str) -> str:
+    media_type = content_type.split(";", maxsplit=1)[0].strip().lower()
+    if media_type != "application/json" and not media_type.endswith("+json"):
+        return sanitize_fetched_text(text)
+
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise FetchError(502, "Upstream returned invalid JSON") from error
+    return json.dumps(_sanitize_json_value(payload), ensure_ascii=False, separators=(",", ":"))
+
+
+def _sanitize_json_value(value: object) -> object:
+    if isinstance(value, str):
+        return sanitize_fetched_text(value)
+    if isinstance(value, list):
+        return [_sanitize_json_value(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _sanitize_json_value(item) for key, item in value.items()}
+    return value
 
 
 class FetchError(Exception):
@@ -148,12 +171,13 @@ class ToolFetcher:
                 content = self._read_limited(response)
                 encoding = response.encoding or "utf-8"
                 text = content.decode(encoding, errors="replace")
+                content_type = response.headers.get("content-type", "application/octet-stream")
                 result = FetchResult(
                     source=source,
                     url=normalized_url,
                     status_code=response.status_code,
-                    content_type=response.headers.get("content-type", "application/octet-stream"),
-                    text=sanitize_fetched_text(text),
+                    content_type=content_type,
+                    text=sanitize_fetched_response(text, content_type),
                     cache_hit=False,
                     fetched_at=datetime.now(timezone.utc).isoformat(),
                 )
