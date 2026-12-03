@@ -1,0 +1,371 @@
+import uuid
+
+from fastapi.testclient import TestClient
+
+from services.gateway.src import main as gateway_main
+from services.gateway.src.main import app
+
+
+def register(client):
+    email = f"member1-{uuid.uuid4().hex}@example.com"
+    response = client.post(
+        "/auth/register",
+        json={"email": email, "password": "project123"},
+    )
+    assert response.status_code == 200
+    return email, response.json()["token"]
+
+
+def test_health_and_ready():
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        assert client.get("/ready").json()["status"] == "ready"
+
+
+def test_register_login_and_profile_round_trip():
+    with TestClient(app) as client:
+        email = f"member1-{uuid.uuid4().hex}@example.com"
+        registered = client.post(
+            "/auth/register",
+            json={"email": email, "password": "project123"},
+        )
+        assert registered.status_code == 200
+        token = registered.json()["token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        profile = client.put(
+            "/profile",
+            headers=headers,
+            json={
+                "user_id": "ignored",
+                "skills": ["python", "react"],
+                "hours_per_week": 18,
+                "weeks_available": 12,
+                "team_size": 3,
+                "compute": "laptop",
+                "goal": "portfolio",
+                "interests": ["education"],
+            },
+        )
+        assert profile.status_code == 200
+
+        stored = client.get("/profile", headers=headers)
+        assert stored.status_code == 200
+        assert stored.json()["goal"] == "portfolio"
+        assert stored.json()["team_size"] == 3
+
+        logged_in = client.post(
+            "/auth/login",
+            json={"email": email, "password": "project123"},
+        )
+        assert logged_in.status_code == 200
+
+
+def test_login_rejects_wrong_password():
+    with TestClient(app) as client:
+        email = f"wrong-password-{uuid.uuid4().hex}@example.com"
+        client.post(
+            "/auth/register",
+            json={"email": email, "password": "project123"},
+        )
+        response = client.post(
+            "/auth/login",
+            json={"email": email, "password": "incorrect"},
+        )
+        assert response.status_code == 401
+
+
+def test_duplicate_registration_is_conflict():
+    with TestClient(app) as client:
+        email = f"duplicate-{uuid.uuid4().hex}@example.com"
+        first = client.post(
+            "/auth/register",
+            json={"email": email, "password": "project123"},
+        )
+        second = client.post(
+            "/auth/register",
+            json={"email": email, "password": "project123"},
+        )
+        assert first.status_code == 200
+        assert second.status_code == 409
+
+
+def test_invalid_email_and_invalid_profile_are_rejected():
+    with TestClient(app) as client:
+        assert client.post(
+            "/auth/register",
+            json={"email": "not-an-email", "password": "project123"},
+        ).status_code == 422
+        _, token = register(client)
+        response = client.put(
+            "/profile",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "user_id": "ignored",
+                "skills": [],
+                "hours_per_week": 300,
+                "weeks_available": 12,
+                "team_size": 2,
+                "compute": "laptop",
+                "goal": "portfolio",
+                "interests": [],
+            },
+        )
+        assert response.status_code == 422
+
+
+def test_session_remains_valid_across_app_restart():
+    with TestClient(app) as first_client:
+        _, token = register(first_client)
+
+    with TestClient(app) as second_client:
+        response = second_client.get(
+            "/profile",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200
+
+
+def test_discover_persists_run_trace_and_user_owned_ideas():
+    with TestClient(app) as client:
+        _, token = register(client)
+        headers = {"Authorization": f"Bearer {token}"}
+        response = client.post("/discover", headers=headers, json={})
+        assert response.status_code == 202
+        body = response.json()
+        assert body["status"] == "running"
+
+        run = client.get(f"/runs/{body['run_id']}", headers=headers)
+        assert run.status_code == 200
+        assert run.json()["status"] == "completed"
+        ideas = run.json()["result"]["ideas"]
+        assert len(ideas) == 3
+        assert all(item["verdict"]["verdict"] == "INSUFFICIENT_EVIDENCE" for item in ideas)
+        assert client.get(f"/runs/{body['run_id']}/trace", headers=headers).json()
+        traces = client.get(f"/runs/{body['run_id']}/trace", headers=headers).json()
+        step_ids = [record["step_id"] for record in traces]
+        assert step_ids == sorted(set(step_ids))
+        assert traces[0]["parent_step"] == 0
+        assert all(
+            record["parent_step"] == previous["step_id"]
+            for previous, record in zip(traces, traces[1:])
+        )
+        assert "data:" in client.get(f"/runs/{body['run_id']}/events", headers=headers).text
+
+        saved_ideas = client.get("/ideas", headers=headers).json()["ideas"]
+        assert len(saved_ideas) == 3
+        assert client.get(f"/ideas/{saved_ideas[0]['id']}/versions", headers=headers).json()["versions"]
+
+        replay = client.post(f"/runs/{body['run_id']}/replay", headers=headers)
+        assert replay.status_code == 202
+        replay_result = client.get(f"/runs/{replay.json()['run_id']}", headers=headers).json()
+        assert replay_result["status"] == "completed"
+        original_verdicts = [
+            item["verdict"]["verdict"] for item in ideas
+        ]
+        replay_verdicts = [
+            item["verdict"]["verdict"]
+            for item in replay_result["result"]["results"]
+        ]
+        assert replay_verdicts == original_verdicts
+        assert client.get(f"/runs/{replay.json()['run_id']}/trace", headers=headers).json()
+
+
+def test_run_and_idea_ownership_is_enforced():
+    with TestClient(app) as client:
+        _, token_a = register(client)
+        _, token_b = register(client)
+        headers_a = {"Authorization": f"Bearer {token_a}"}
+        headers_b = {"Authorization": f"Bearer {token_b}"}
+        run = client.post("/discover", headers=headers_a, json={}).json()
+        assert client.get(f"/runs/{run['run_id']}", headers=headers_b).status_code == 404
+
+
+def test_validation_asks_for_estimated_hours_then_completes():
+    with TestClient(app) as client:
+        _, token = register(client)
+        headers = {"Authorization": f"Bearer {token}"}
+        started = client.post(
+            "/validate",
+            headers=headers,
+            json={"idea": {"title": "Campus planner", "description": "A planner for student teams."}},
+        )
+        assert started.status_code == 202
+        run_id = started.json()["run_id"]
+        assert started.json()["status"] == "awaiting_answer"
+        completed = client.post(
+            f"/runs/{run_id}/answer",
+            headers=headers,
+            json={"answer": "120 hours"},
+        )
+        assert completed.status_code == 200
+        assert completed.json()["status"] == "running"
+        result = client.get(f"/runs/{run_id}", headers=headers).json()["result"]
+        assert result["verdict"] == "INSUFFICIENT_EVIDENCE"
+
+
+def test_expensive_discover_waits_for_approval_and_can_be_declined():
+    with TestClient(app) as client:
+        _, token = register(client)
+        headers = {"Authorization": f"Bearer {token}"}
+        started = client.post(
+            "/discover",
+            headers=headers,
+            json={"deep_search": True, "budget_usd": 1.0},
+        )
+        assert started.json()["status"] == "awaiting_approval"
+        run_id = started.json()["run_id"]
+        declined = client.post(
+            f"/runs/{run_id}/approve",
+            headers=headers,
+            json={"decision": "decline"},
+        )
+        assert declined.json()["status"] == "declined"
+        assert client.get(f"/runs/{run_id}", headers=headers).json()["status"] == "declined"
+
+
+def test_expensive_discover_runs_only_after_approval():
+    with TestClient(app) as client:
+        _, token = register(client)
+        headers = {"Authorization": f"Bearer {token}"}
+        started = client.post(
+            "/discover",
+            headers=headers,
+            json={"deep_search": True, "budget_usd": 0.1},
+        )
+        run_id = started.json()["run_id"]
+        too_small = client.post(
+            f"/runs/{run_id}/approve",
+            headers=headers,
+            json={"decision": "approve", "approved_budget_usd": 0.2},
+        )
+        assert too_small.status_code == 422
+        approved = client.post(
+            f"/runs/{run_id}/approve",
+            headers=headers,
+            json={"decision": "approve", "approved_budget_usd": 0.35},
+        )
+        assert approved.status_code == 200
+        assert approved.json()["status"] == "running"
+        assert client.get(f"/runs/{run_id}", headers=headers).json()["status"] == "completed"
+
+
+def test_whatif_creates_a_second_version_and_compare_has_six_dimensions():
+    with TestClient(app) as client:
+        _, token = register(client)
+        headers = {"Authorization": f"Bearer {token}"}
+        first = client.post("/discover", headers=headers, json={}).json()
+        first_run = client.get(f"/runs/{first['run_id']}", headers=headers).json()
+        first_idea = first_run["result"]["ideas"][0]["idea"]
+        whatif = client.post(
+            f"/ideas/{first_idea['id']}/whatif",
+            headers=headers,
+            json={
+                "idea_id": first_idea["id"],
+                "dimension": "learning",
+                "score": 4.5,
+            },
+        )
+        assert whatif.status_code == 200
+        assert whatif.json()["version"] == 2
+        versions = client.get(f"/ideas/{first_idea['id']}/versions", headers=headers)
+        assert [item["version"] for item in versions.json()["versions"]] == [1, 2]
+
+        second = client.post("/discover", headers=headers, json={}).json()
+        second_run = client.get(f"/runs/{second['run_id']}", headers=headers).json()
+        second_id = second_run["result"]["ideas"][0]["idea"]["id"]
+        compare = client.get(
+            f"/compare?first_id={first_idea['id']}&second_id={second_id}",
+            headers=headers,
+        )
+        assert compare.status_code == 200
+        assert len(compare.json()["dimensions"]) == 6
+
+
+def test_challenge_without_verified_evidence_is_discarded():
+    with TestClient(app) as client:
+        _, token = register(client)
+        headers = {"Authorization": f"Bearer {token}"}
+        discover = client.post("/discover", headers=headers, json={}).json()
+        run = client.get(f"/runs/{discover['run_id']}", headers=headers).json()
+        idea_id = run["result"]["ideas"][0]["idea"]["id"]
+        response = client.post(
+            f"/ideas/{idea_id}/challenge",
+            headers=headers,
+            json={
+                "idea_id": idea_id,
+                "claim": "Students coordinate study groups",
+                "dimension": "demand_pain",
+                "evidence_ids": ["fixture_001#c0"],
+            },
+        )
+        assert response.status_code == 200
+        assert response.json()["status"] == "unsupported"
+        assert response.json()["invalid_evidence_ids"] == ["fixture_001#c0"]
+
+
+def test_public_critic_uses_stored_evidence_not_client_supplied_evidence():
+    with TestClient(app) as client:
+        _, token = register(client)
+        headers = {"Authorization": f"Bearer {token}"}
+        discover = client.post("/discover", headers=headers, json={}).json()
+        run = client.get(f"/runs/{discover['run_id']}", headers=headers).json()
+        idea_id = run["result"]["ideas"][0]["idea"]["id"]
+        response = client.post(
+            "/critic/check",
+            headers=headers,
+            json={
+                "idea_id": idea_id,
+                "claims": [{"text": "Students coordinate study groups", "evidence_ids": ["fixture_001#c0"]}],
+                "evidence": [
+                    {
+                        "evidence_id": "fixture_001#c0",
+                        "card_id": "fixture_001",
+                        "quote": "Students coordinate study groups",
+                        "source": "attacker-controlled",
+                        "url": "https://example.com/fake",
+                        "retrieved_at": "2026-01-01T00:00:00Z",
+                        "verified": True,
+                    }
+                ],
+            },
+        )
+        assert response.status_code == 200
+        assert response.json()["results"][0]["supported"] is False
+
+
+def test_whatif_result_is_traceable_to_its_own_run():
+    with TestClient(app) as client:
+        _, token = register(client)
+        headers = {"Authorization": f"Bearer {token}"}
+        discover = client.post("/discover", headers=headers, json={}).json()
+        run = client.get(f"/runs/{discover['run_id']}", headers=headers).json()
+        idea_id = run["result"]["ideas"][0]["idea"]["id"]
+        result = client.post(
+            f"/ideas/{idea_id}/whatif",
+            headers=headers,
+            json={"idea_id": idea_id, "dimension": "learning", "score": 4.5},
+        ).json()
+        assert result["run_id"] != discover["run_id"]
+        whatif_run = client.get(f"/runs/{result['run_id']}", headers=headers).json()
+        assert whatif_run["status"] == "completed"
+        assert client.get(f"/runs/{result['run_id']}/trace", headers=headers).json()
+
+
+def test_rate_limit_returns_retry_after(monkeypatch):
+    monkeypatch.setattr(gateway_main, "rate_limit", 1)
+    gateway_main.request_windows.clear()
+    with TestClient(app) as client:
+        first = client.post(
+            "/auth/register",
+            json={"email": f"rate-{uuid.uuid4().hex}@example.com", "password": "project123"},
+        )
+        second = client.post(
+            "/auth/login",
+            json={"email": "unused@example.com", "password": "project123"},
+        )
+        assert first.status_code == 200
+        assert second.status_code == 429
+        assert second.headers["Retry-After"]
+    monkeypatch.setattr(gateway_main, "rate_limit", 120)
+    gateway_main.request_windows.clear()
