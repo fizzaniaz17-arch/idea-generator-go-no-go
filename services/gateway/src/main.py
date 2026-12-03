@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic, perf_counter
 
-from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 
 from services.common.cache import (
@@ -23,9 +23,7 @@ from services.common.schemas import (
     ApprovalRequest,
     ChallengeRequest,
     DiscoverRequest,
-    PublicCriticRequest,
     ValidateRequest,
-    WhatIfRequest,
 )
 from services.common.storage import (
     database_ready,
@@ -41,6 +39,7 @@ from services.common.storage import (
     store_trace,
 )
 from services.critic.src.guardrails import check_claim
+from services.gateway.src.routes.ideas import IdeaRouteServices, create_idea_router
 from services.gateway.src.routes.accounts import router as account_router
 from services.gateway.src.services.accounts import authenticated_user_id, get_profile
 from services.orchestrator.src.state_machine import WorkflowState, WorkflowStateMachine
@@ -890,53 +889,6 @@ def runs(authorization: str | None = Header(default=None)):
     return {"runs": list_runs(_auth(authorization))}
 
 
-@app.get("/ideas")
-def ideas(authorization: str | None = Header(default=None)):
-    return {"ideas": list_ideas(_auth(authorization))}
-
-
-@app.get("/ideas/{idea_id}/versions")
-def idea_versions(idea_id: str, authorization: str | None = Header(default=None)):
-    versions = list_idea_versions(_auth(authorization), idea_id)
-    if versions is None:
-        raise HTTPException(status_code=404, detail="Idea not found")
-    return {"idea_id": idea_id, "versions": versions}
-
-
-@app.get("/ideas/{idea_id}")
-def idea_detail(idea_id: str, authorization: str | None = Header(default=None)):
-    idea = load_idea(_auth(authorization), idea_id)
-    if not idea:
-        raise HTTPException(status_code=404, detail="Idea not found")
-    return idea
-
-
-@app.get("/compare")
-def compare_ideas(
-    first_id: str = Query(min_length=1),
-    second_id: str = Query(min_length=1),
-    authorization: str | None = Header(default=None),
-):
-    user_id = _auth(authorization)
-    first = list_idea_versions(user_id, first_id)
-    second = list_idea_versions(user_id, second_id)
-    if not first or not second:
-        raise HTTPException(status_code=404, detail="Both ideas must exist for this user")
-    first_verdict = first[-1]["verdict"]
-    second_verdict = second[-1]["verdict"]
-    return {
-        "first": {"idea": first[-1]["idea"], "verdict": first_verdict},
-        "second": {"idea": second[-1]["idea"], "verdict": second_verdict},
-        "dimensions": {
-            dimension: {
-                "first": next(item["score"] for item in first_verdict["scores"] if item["dimension"] == dimension),
-                "second": next(item["score"] for item in second_verdict["scores"] if item["dimension"] == dimension),
-            }
-            for dimension in DIMENSIONS
-        },
-    }
-
-
 def _latest_idea_version(user_id, idea_id):
     versions = list_idea_versions(user_id, idea_id)
     if not versions:
@@ -979,29 +931,7 @@ def _apply_whatif(user_id, idea_id, dimension, score):
     return result
 
 
-@app.post("/whatif")
-def what_if(payload: WhatIfRequest, authorization: str | None = Header(default=None)):
-    user_id = _auth(authorization)
-    return _apply_whatif(user_id, payload.idea_id, payload.dimension, payload.score)
-
-
-@app.post("/ideas/{idea_id}/whatif")
-def idea_what_if(idea_id: str, payload: WhatIfRequest, authorization: str | None = Header(default=None)):
-    if payload.idea_id != idea_id:
-        raise HTTPException(status_code=422, detail="Path idea_id must match request idea_id")
-    user_id = _auth(authorization)
-    return _apply_whatif(user_id, idea_id, payload.dimension, payload.score)
-
-
-@app.post("/ideas/{idea_id}/challenge")
-def challenge(
-    idea_id: str,
-    payload: ChallengeRequest,
-    authorization: str | None = Header(default=None),
-):
-    user_id = _auth(authorization)
-    if payload.idea_id != idea_id:
-        raise HTTPException(status_code=422, detail="Path idea_id must match request idea_id")
+def _apply_challenge(user_id, idea_id, payload: ChallengeRequest):
     latest = _latest_idea_version(user_id, idea_id)
     evaluation = latest["input"]
     result = check_claim(payload.claim, payload.evidence_ids, evaluation.get("evidence", []))
@@ -1049,25 +979,6 @@ def challenge(
         "status": "accepted",
         "result": result,
         "verdict": updated,
-    }
-
-
-@app.post("/critic/check")
-def critic_check(
-    payload: PublicCriticRequest,
-    authorization: str | None = Header(default=None),
-):
-    user_id = _auth(authorization)
-    latest = _latest_idea_version(user_id, payload.idea_id)
-    evidence = latest["input"].get("evidence", [])
-    return {
-        "results": [
-            {
-                "claim": claim.text,
-                **check_claim(claim.text, claim.evidence_ids, evidence),
-            }
-            for claim in payload.claims
-        ]
     }
 
 
@@ -1141,3 +1052,20 @@ def ready():
         "database": "reachable",
         "cache": "reachable" if cache_configured() else "disabled",
     }
+
+
+app.include_router(
+    create_idea_router(
+        IdeaRouteServices(
+            authenticate=_auth,
+            list_ideas=list_ideas,
+            list_idea_versions=list_idea_versions,
+            load_idea=load_idea,
+            latest_idea_version=_latest_idea_version,
+            apply_whatif=_apply_whatif,
+            apply_challenge=_apply_challenge,
+            check_claim=check_claim,
+            dimensions=DIMENSIONS,
+        )
+    )
+)
