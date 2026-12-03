@@ -352,6 +352,28 @@ def test_whatif_result_is_traceable_to_its_own_run():
         assert client.get(f"/runs/{result['run_id']}/trace", headers=headers).json()
 
 
+def test_payload_limit_rejects_large_request(monkeypatch):
+    monkeypatch.setattr(gateway_main, "max_payload_bytes", 32)
+    with TestClient(app) as client:
+        response = client.post(
+            "/auth/register",
+            json={"email": f"payload-{uuid.uuid4().hex}@example.com", "password": "project123"},
+        )
+        assert response.status_code == 413
+    monkeypatch.setattr(gateway_main, "max_payload_bytes", 1048576)
+
+
+def test_production_startup_requires_database(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    try:
+        gateway_main.validate_startup_environment()
+    except RuntimeError as exc:
+        assert "DATABASE_URL is required" in str(exc)
+    else:
+        raise AssertionError("Production startup should reject a missing DATABASE_URL")
+
+
 def test_rate_limit_returns_retry_after(monkeypatch):
     monkeypatch.setattr(gateway_main, "rate_limit", 1)
     gateway_main.request_windows.clear()

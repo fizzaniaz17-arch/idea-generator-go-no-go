@@ -17,6 +17,7 @@ services:
     build: { context: ., dockerfile: services/gateway/Dockerfile }
     ports: ["8000:8000"]
     environment:
+      APP_ENV: compose
       DATABASE_URL: postgresql://${POSTGRES_USER:-idea_app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-idea_validator}
       REDIS_URL: redis://redis:6379/0
     depends_on:
@@ -50,6 +51,11 @@ services:
   verdict:
     build: { context: ., dockerfile: services/verdict/Dockerfile }
     ports: ["8013:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   critic:
     build: { context: ., dockerfile: services/critic/Dockerfile }

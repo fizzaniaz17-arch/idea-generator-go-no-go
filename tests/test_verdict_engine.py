@@ -31,6 +31,15 @@ def test_worked_example_is_go_with_expected_score():
     assert result["sensitivity"]["runs"] == 14
 
 
+def test_startup_preset_matches_roadmap_weights():
+    data = worked_example()
+    data["profile_goal"] = "startup"
+    result = VerdictEngine().evaluate(data)
+    assert result["weights"]["demand_pain"] == 25
+    assert result["weights"]["risk"] == 15
+    assert result["weights"]["learning"] == 5
+
+
 def test_evidence_gate_is_insufficient_and_explains_missing_evidence():
     data = worked_example()
     data.update(source_count=2, platform_count=1)
