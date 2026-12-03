@@ -187,6 +187,28 @@ def test_discover_persists_run_trace_and_user_owned_ideas():
         assert client.get(f"/runs/{replay.json()['run_id']}/trace", headers=headers).json()
 
 
+def test_prometheus_metrics_preserve_authenticated_json_metrics():
+    with TestClient(app) as client:
+        _, token = register(client)
+        headers = {"Authorization": f"Bearer {token}"}
+        client.post("/discover", headers=headers, json={})
+
+        json_response = client.get("/metrics", headers=headers)
+        prometheus_response = client.get("/metrics/prometheus", headers=headers)
+        assert json_response.status_code == 200
+        assert json_response.json()["runs_completed"] == 1
+        assert prometheus_response.status_code == 200
+        assert prometheus_response.headers["content-type"].startswith(
+            "text/plain; version=0.0.4"
+        )
+        assert (
+            "idea_generator_runs_completed 1"
+            in prometheus_response.text
+        )
+        assert "# TYPE idea_generator_cache_hit_rate gauge" in prometheus_response.text
+        assert client.get("/metrics/prometheus").status_code == 401
+
+
 def test_run_and_idea_ownership_is_enforced():
     with TestClient(app) as client:
         _, token_a = register(client)

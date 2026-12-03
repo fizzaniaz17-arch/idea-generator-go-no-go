@@ -10,7 +10,7 @@ from pathlib import Path
 from time import monotonic, perf_counter
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 
 from services.common.cache import (
     cache_configured,
@@ -1119,6 +1119,10 @@ def critic_check(
 @app.get("/metrics")
 def metrics(authorization: str | None = Header(default=None)):
     user_id = _auth(authorization)
+    return _metrics_for_user(user_id)
+
+
+def _metrics_for_user(user_id):
     user_runs = list_runs(user_id)
     records = [
         record
@@ -1137,6 +1141,30 @@ def metrics(authorization: str | None = Header(default=None)):
         ),
         "approvals_pending": sum(run["status"] == "awaiting_approval" for run in user_runs),
     }
+
+
+@app.get("/metrics/prometheus", response_class=PlainTextResponse)
+def prometheus_metrics(authorization: str | None = Header(default=None)):
+    values = _metrics_for_user(_auth(authorization))
+    metric_definitions = (
+        ("runs_completed", "gauge", "Completed runs owned by the authenticated user."),
+        ("trace_records", "gauge", "Trace records owned by the authenticated user."),
+        ("cache_hit_rate", "gauge", "Fraction of trace records served from cache."),
+        ("cost_usd_total", "gauge", "Total recorded run cost in US dollars."),
+        ("average_latency_ms", "gauge", "Average recorded trace latency in milliseconds."),
+        ("approvals_pending", "gauge", "Runs currently awaiting user approval."),
+    )
+    lines = []
+    for metric, metric_type, help_text in metric_definitions:
+        name = f"idea_generator_{metric}"
+        lines.extend(
+            (
+                f"# HELP {name} {help_text}",
+                f"# TYPE {name} {metric_type}",
+                f"{name} {values[metric]}",
+            )
+        )
+    return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
 
 
 @app.get("/health")
