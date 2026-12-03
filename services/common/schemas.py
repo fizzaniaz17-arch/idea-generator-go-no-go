@@ -63,17 +63,23 @@ class DiscoverRequest(BaseModel):
     interests: list[str] = Field(default_factory=list, max_length=30)
     deep_search: bool = False
     budget_usd: float = Field(default=1.0, ge=0, le=1000)
+    token_ceiling: int | None = Field(default=None, ge=1, le=1_000_000)
+    page_ceiling: int | None = Field(default=None, ge=1, le=10_000)
 
 
 class ValidateRequest(BaseModel):
     idea: IdeaInput
     deep_search: bool = False
     budget_usd: float = Field(default=1.0, ge=0, le=1000)
+    token_ceiling: int | None = Field(default=None, ge=1, le=1_000_000)
+    page_ceiling: int | None = Field(default=None, ge=1, le=10_000)
 
 
 class ApprovalRequest(BaseModel):
     decision: Literal["approve", "decline"]
     approved_budget_usd: float | None = Field(default=None, ge=0, le=5)
+    approved_token_ceiling: int | None = Field(default=None, ge=1, le=1_000_000)
+    approved_page_ceiling: int | None = Field(default=None, ge=1, le=10_000)
 
 
 class AnswerRequest(BaseModel):

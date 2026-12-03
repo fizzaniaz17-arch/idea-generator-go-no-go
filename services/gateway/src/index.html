@@ -212,7 +212,7 @@ import { readRunEvents } from "/run-stream.mjs";
   }
   function renderApproval(run, target) {
     const box = el("div", undefined, "note");
-    box.append(el("p", `Deep search is paused. Estimated cost: $${run.estimated_cost_usd}. Current budget: $${run.requested_budget_usd}.`));
+    box.append(el("p", `Deep search is paused. Estimated cost: $${run.estimated_cost_usd}. Current budget: $${run.requested_budget_usd}. Token ceiling: ${run.token_ceiling}. Page ceiling: ${run.page_ceiling}.`));
     const budget = document.createElement("input");
     budget.type = "number";
     budget.min = String(run.estimated_cost_usd);
