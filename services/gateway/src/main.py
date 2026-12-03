@@ -9,8 +9,6 @@ from pathlib import Path
 from time import monotonic, perf_counter
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
-from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 
 from services.common.cache import (
@@ -25,10 +23,6 @@ from services.common.schemas import (
     ApprovalRequest,
     ChallengeRequest,
     DiscoverRequest,
-    LoginRequest,
-    RegisterRequest,
-    StudentProfile,
-    PublicCriticRequest,
     ValidateRequest,
 )
 from services.common.storage import (
