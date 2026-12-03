@@ -1,4 +1,7 @@
 from copy import deepcopy
+from pathlib import Path
+
+import yaml
 
 
 DIMENSIONS = (
@@ -37,6 +40,27 @@ PRESETS = {
     },
 }
 DEFAULT_THRESHOLDS = {"T_go": 70.0, "T_no": 50.0, "floor": 1.5}
+CONFIG_PATH = Path(__file__).resolve().parents[3] / "config" / "verdict.yaml"
+
+
+def _load_configured_presets():
+    if not CONFIG_PATH.exists():
+        return PRESETS, DEFAULT_THRESHOLDS
+    with CONFIG_PATH.open("r", encoding="utf-8") as config_file:
+        config = yaml.safe_load(config_file) or {}
+    thresholds = {
+        "T_go": float(config.get("T_go", DEFAULT_THRESHOLDS["T_go"])),
+        "T_no": float(config.get("T_no", DEFAULT_THRESHOLDS["T_no"])),
+        "floor": float(config.get("floor", DEFAULT_THRESHOLDS["floor"])),
+    }
+    presets = {goal: dict(weights) for goal, weights in PRESETS.items()}
+    for goal, weights in (config.get("weights") or {}).items():
+        if goal in presets and set(weights) == set(DIMENSIONS):
+            presets[goal] = {name: float(weights[name]) for name in DIMENSIONS}
+    return presets, thresholds
+
+
+PRESETS, CONFIGURED_THRESHOLDS = _load_configured_presets()
 
 
 class VerdictEngine:
@@ -46,7 +70,7 @@ class VerdictEngine:
         self._validate_input(data)
         goal = data.get("profile_goal", "portfolio")
         weights = self._weights(data.get("weights") or PRESETS.get(goal, PRESETS["portfolio"]))
-        thresholds = self._thresholds(data.get("thresholds") or DEFAULT_THRESHOLDS)
+        thresholds = self._thresholds(data.get("thresholds") or CONFIGURED_THRESHOLDS)
         scores = {item["dimension"]: item for item in data["scores"]}
         gates = self._gates(data, scores)
         score = self._weighted_score(scores, weights)
@@ -124,7 +148,7 @@ class VerdictEngine:
 
     @staticmethod
     def _thresholds(thresholds):
-        merged = {**DEFAULT_THRESHOLDS, **thresholds}
+        merged = {**CONFIGURED_THRESHOLDS, **thresholds}
         merged = {key: float(merged[key]) for key in DEFAULT_THRESHOLDS}
         if not 0 <= merged["T_no"] <= merged["T_go"] <= 100:
             raise ValueError("Thresholds must satisfy 0 <= T_no <= T_go <= 100")

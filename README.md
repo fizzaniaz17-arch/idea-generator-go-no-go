@@ -106,7 +106,7 @@ Deliver one working vertical slice:
 ## Start development
 
 ```powershell
-py -3.13 -m venv .venv
+py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 python -m uvicorn services.gateway.src.main:app --reload --port 8000

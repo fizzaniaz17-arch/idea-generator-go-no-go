@@ -62,6 +62,7 @@ rate_window = int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60"))
 max_run_cost = float(os.getenv("MAX_RUN_COST_USD", "5"))
 approval_cost_threshold = float(os.getenv("APPROVAL_COST_THRESHOLD_USD", "0.05"))
 max_run_steps = int(os.getenv("MAX_RUN_STEPS", "20"))
+max_payload_bytes = int(os.getenv("MAX_PAYLOAD_BYTES", "1048576"))
 
 # Synthetic cards are fixtures, not market evidence. They are never counted by the evidence gate.
 CARDS = [
@@ -97,6 +98,7 @@ CARDS = [
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    validate_startup_environment()
     init_db()
     yield
 
@@ -104,8 +106,32 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Idea Generator Gateway", lifespan=lifespan)
 
 
+def validate_startup_environment():
+    app_env = os.getenv("APP_ENV", "development").strip().lower()
+    if app_env not in {"development", "compose", "production", "test"}:
+        raise RuntimeError("APP_ENV must be development, compose, production, or test")
+    database_url = os.getenv("DATABASE_URL")
+    if app_env in {"compose", "production"}:
+        if not database_url:
+            raise RuntimeError("DATABASE_URL is required")
+        if "replace-with" in database_url:
+            raise RuntimeError("DATABASE_URL contains a placeholder password")
+    if database_url and not database_url.startswith(("postgres://", "postgresql://", "sqlite:///")):
+        raise RuntimeError("DATABASE_URL uses an unsupported database scheme")
+
+
 @app.middleware("http")
 async def apply_rate_limit(request: Request, call_next):
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > max_payload_bytes:
+                return JSONResponse(
+                    status_code=413,
+                    content={"detail": "Payload exceeds the configured size limit."},
+                )
+        except ValueError:
+            return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header."})
     limited_paths = {"/auth/register", "/auth/login", "/discover", "/validate"}
     if request.url.path in limited_paths:
         now = monotonic()
