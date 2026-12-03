@@ -252,7 +252,12 @@ def test_expensive_discover_waits_for_approval_and_can_be_declined():
             json={"deep_search": True, "budget_usd": 1.0},
         )
         assert started.json()["status"] == "awaiting_approval"
+        assert started.json()["approval"]["token_ceiling"] == gateway_main.max_run_tokens
+        assert started.json()["approval"]["page_ceiling"] == gateway_main.max_run_pages
         run_id = started.json()["run_id"]
+        pending = client.get(f"/runs/{run_id}", headers=headers).json()
+        assert pending["token_ceiling"] == gateway_main.max_run_tokens
+        assert pending["page_ceiling"] == gateway_main.max_run_pages
         declined = client.post(
             f"/runs/{run_id}/approve",
             headers=headers,
@@ -286,6 +291,65 @@ def test_expensive_discover_runs_only_after_approval():
         assert approved.status_code == 200
         assert approved.json()["status"] == "running"
         assert client.get(f"/runs/{run_id}", headers=headers).json()["status"] == "completed"
+
+
+def test_approval_ceilings_are_configured_and_can_only_be_reduced(monkeypatch):
+    monkeypatch.setattr(gateway_main, "max_run_tokens", 12000)
+    monkeypatch.setattr(gateway_main, "max_run_pages", 30)
+    with TestClient(app) as client:
+        _, token = register(client)
+        headers = {"Authorization": f"Bearer {token}"}
+        started = client.post(
+            "/discover",
+            headers=headers,
+            json={
+                "deep_search": True,
+                "token_ceiling": 10000,
+                "page_ceiling": 25,
+            },
+        )
+        assert started.status_code == 202
+        run_id = started.json()["run_id"]
+        too_high = client.post(
+            f"/runs/{run_id}/approve",
+            headers=headers,
+            json={
+                "decision": "approve",
+                "approved_token_ceiling": 10001,
+                "approved_page_ceiling": 20,
+            },
+        )
+        assert too_high.status_code == 422
+
+        approved = client.post(
+            f"/runs/{run_id}/approve",
+            headers=headers,
+            json={
+                "decision": "approve",
+                "approved_token_ceiling": 9000,
+                "approved_page_ceiling": 20,
+            },
+        )
+        assert approved.status_code == 200
+        run = client.get(f"/runs/{run_id}", headers=headers).json()
+        assert run["budget"]["token_ceiling"] == 9000
+        assert run["budget"]["page_ceiling"] == 20
+
+
+def test_run_ceilings_above_server_maximum_are_rejected(monkeypatch):
+    monkeypatch.setattr(gateway_main, "max_run_tokens", 5000)
+    monkeypatch.setattr(gateway_main, "max_run_pages", 15)
+    with TestClient(app) as client:
+        _, token = register(client)
+        response = client.post(
+            "/validate",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "idea": {"title": "Campus planner", "description": "A planner for student teams."},
+                "token_ceiling": 5001,
+            },
+        )
+        assert response.status_code == 422
 
 
 def test_whatif_creates_a_second_version_and_compare_has_six_dimensions():
