@@ -610,41 +610,6 @@ def run_stream_script():
     )
 
 
-@app.post("/auth/register")
-def register(payload: RegisterRequest):
-    try:
-        user_id = create_user(payload.email, payload.password)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    token = secrets.token_urlsafe(32)
-    create_session(token, user_id)
-    return {"token": token, "user_id": user_id}
-
-
-@app.post("/auth/login")
-def login(payload: LoginRequest):
-    user_id = authenticate_user(payload.email, payload.password)
-    if not user_id:
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-    token = secrets.token_urlsafe(32)
-    create_session(token, user_id)
-    return {"token": token, "user_id": user_id}
-
-
-@app.get("/profile")
-def get_profile(authorization: str | None = Header(default=None)):
-    user_id = _auth(authorization)
-    return _profile(user_id)
-
-
-@app.put("/profile")
-def update_profile(payload: StudentProfile, authorization: str | None = Header(default=None)):
-    user_id = _auth(authorization)
-    payload.user_id = user_id
-    store_profile(payload)
-    return payload
-
-
 @app.post("/discover", status_code=202)
 def discover(
     payload: DiscoverRequest,
