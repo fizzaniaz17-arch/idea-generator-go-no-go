@@ -1,4 +1,3 @@
-import asyncio
 import json
 import logging
 import os
@@ -9,8 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic, perf_counter
 
-from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from services.common.cache import (
     cache_configured,
@@ -20,15 +19,11 @@ from services.common.cache import (
     versioned_verdict_key,
 )
 from services.common.schemas import (
-    AnswerRequest,
-    ApprovalRequest,
     ChallengeRequest,
-    DiscoverRequest,
     LoginRequest,
     PublicCriticRequest,
     RegisterRequest,
     StudentProfile,
-    ValidateRequest,
     WhatIfRequest,
 )
 from services.common.storage import (
@@ -51,6 +46,7 @@ from services.common.storage import (
     store_trace,
 )
 from services.critic.src.guardrails import check_claim
+from services.gateway.src.routes.runs import RunRouteServices, create_run_router
 from services.orchestrator.src.state_machine import WorkflowState, WorkflowStateMachine
 from services.verdict.src.engine import DIMENSIONS, VerdictEngine
 
@@ -624,72 +620,6 @@ def update_profile(payload: StudentProfile, authorization: str | None = Header(d
     return payload
 
 
-@app.post("/discover", status_code=202)
-def discover(
-    payload: DiscoverRequest,
-    background_tasks: BackgroundTasks,
-    authorization: str | None = Header(default=None),
-):
-    user_id = _auth(authorization)
-    request_data = payload.model_dump()
-    run_id = _new_run(user_id, "discover", request_data, "running")
-    pending = _maybe_approval(user_id, run_id, "discover", request_data)
-    if pending:
-        return pending
-    background_tasks.add_task(_run_workflow, user_id, run_id, "discover", request_data)
-    return _run_response(run_id, "running")
-
-
-@app.post("/validate", status_code=202)
-def validate(
-    payload: ValidateRequest,
-    background_tasks: BackgroundTasks,
-    authorization: str | None = Header(default=None),
-):
-    user_id = _auth(authorization)
-    request_data = payload.model_dump(exclude_none=True)
-    run_id = _new_run(user_id, "validate", request_data, "running")
-    if not request_data["idea"].get("estimated_hours"):
-        save_run(
-            run_id,
-            user_id,
-            "validate",
-            "awaiting_answer",
-            {
-                "request": request_data,
-                "question": "How many total build hours do you estimate for this idea?",
-            },
-        )
-        _trace(
-            run_id,
-            2,
-            "intake",
-            "decision",
-            "clarify_hours",
-            {"field": "estimated_hours"},
-            {"status": "awaiting_answer"},
-        )
-        return _run_response(
-            run_id,
-            "awaiting_answer",
-            question="How many total build hours do you estimate for this idea?",
-        )
-    pending = _maybe_approval(user_id, run_id, "validate", request_data)
-    if pending:
-        return pending
-    background_tasks.add_task(_run_workflow, user_id, run_id, "validate", request_data)
-    return _run_response(run_id, "running")
-
-
-@app.get("/runs/{run_id}")
-def run_status(run_id: str, authorization: str | None = Header(default=None)):
-    user_id = _auth(authorization)
-    run = load_run(run_id, user_id)
-    if not run:
-        raise HTTPException(status_code=404, detail="Run not found")
-    return run
-
-
 def _run_replay(user_id, replay_run_id, source_run):
     save_run(
         replay_run_id,
@@ -767,121 +697,6 @@ def _run_replay(user_id, replay_run_id, source_run):
     except Exception as exc:
         save_run(replay_run_id, user_id, "replay", "failed", {"error": str(exc)})
         logger.exception("Replay failed for run %s", replay_run_id)
-
-
-@app.post("/runs/{run_id}/replay", status_code=202)
-def replay_run(
-    run_id: str,
-    background_tasks: BackgroundTasks,
-    authorization: str | None = Header(default=None),
-):
-    user_id = _auth(authorization)
-    source = load_run(run_id, user_id)
-    if not source:
-        raise HTTPException(status_code=404, detail="Run not found")
-    if source["kind"] not in {"discover", "validate"} or source["status"] != "completed":
-        raise HTTPException(status_code=409, detail="Only completed Discover or Validate runs can be replayed")
-    if "recorded_evaluations" not in source:
-        raise HTTPException(status_code=409, detail="This run does not contain replayable results")
-    replay_id = _new_run(user_id, "replay", {"source_run_id": run_id}, "running")
-    background_tasks.add_task(_run_replay, user_id, replay_id, source)
-    return _run_response(replay_id, "running", source_run_id=run_id)
-
-
-@app.get("/runs/{run_id}/events")
-async def run_events(run_id: str, authorization: str | None = Header(default=None)):
-    user_id = _auth(authorization)
-    if not load_run(run_id, user_id):
-        raise HTTPException(status_code=404, detail="Run not found")
-
-    async def stream():
-        emitted = 0
-        while True:
-            records = list_traces(run_id)
-            for record in records[emitted:]:
-                yield f"data: {json.dumps(record)}\n\n"
-            emitted = len(records)
-            run = load_run(run_id, user_id)
-            if not run or run["status"] not in {"running"}:
-                break
-            await asyncio.sleep(0.25)
-
-    return StreamingResponse(stream(), media_type="text/event-stream")
-
-
-@app.post("/runs/{run_id}/answer")
-def answer(
-    run_id: str,
-    payload: AnswerRequest,
-    background_tasks: BackgroundTasks,
-    authorization: str | None = Header(default=None),
-):
-    user_id = _auth(authorization)
-    run = load_run(run_id, user_id)
-    if not run:
-        raise HTTPException(status_code=404, detail="Run not found")
-    if run["status"] != "awaiting_answer":
-        raise HTTPException(status_code=409, detail="Run is not waiting for an answer")
-    try:
-        hours = float(payload.answer.strip().lower().removesuffix("hours").strip())
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="Answer must include an estimated number of hours") from exc
-    if not 1 <= hours <= 100_000:
-        raise HTTPException(status_code=422, detail="Estimated hours must be between 1 and 100000")
-    request_data = run["request"]
-    request_data["idea"]["estimated_hours"] = hours
-    pending = _maybe_approval(user_id, run_id, "validate", request_data)
-    if pending:
-        return pending
-    background_tasks.add_task(_run_workflow, user_id, run_id, "validate", request_data)
-    return _run_response(run_id, "running")
-
-
-@app.post("/runs/{run_id}/approve")
-def approve(
-    run_id: str,
-    payload: ApprovalRequest,
-    background_tasks: BackgroundTasks,
-    authorization: str | None = Header(default=None),
-):
-    user_id = _auth(authorization)
-    run = load_run(run_id, user_id)
-    if not run:
-        raise HTTPException(status_code=404, detail="Run not found")
-    if run["status"] != "awaiting_approval":
-        raise HTTPException(status_code=409, detail="Run is not waiting for approval")
-    if payload.decision == "decline":
-        save_run(run_id, user_id, run["kind"], "declined", {"request": run["request"]})
-        _trace(run_id, 3, "orchestrator", "decision", "approval_declined", {}, {"status": "declined"})
-        return _run_response(run_id, "declined")
-    estimated = float(run["estimated_cost_usd"])
-    approved_budget = (
-        payload.approved_budget_usd
-        if payload.approved_budget_usd is not None
-        else float(run["requested_budget_usd"])
-    )
-    if approved_budget < estimated:
-        raise HTTPException(status_code=422, detail="Approved budget is below the estimated cost")
-    if approved_budget > max_run_cost:
-        raise HTTPException(status_code=422, detail="Approved budget exceeds the configured per-run maximum")
-    request_data = run["request"]
-    request_data["budget_usd"] = approved_budget
-    _trace(run_id, 3, "orchestrator", "decision", "approval_granted", {"budget_usd": approved_budget}, {"status": "approved"})
-    background_tasks.add_task(_run_workflow, user_id, run_id, run["kind"], request_data)
-    return _run_response(run_id, "running")
-
-
-@app.get("/runs/{run_id}/trace")
-def run_trace(run_id: str, authorization: str | None = Header(default=None)):
-    user_id = _auth(authorization)
-    if not load_run(run_id, user_id):
-        raise HTTPException(status_code=404, detail="Run not found")
-    return list_traces(run_id)
-
-
-@app.get("/runs")
-def runs(authorization: str | None = Header(default=None)):
-    return {"runs": list_runs(_auth(authorization))}
 
 
 @app.get("/ideas")
@@ -1107,3 +922,23 @@ def ready():
         "database": "reachable",
         "cache": "reachable" if cache_configured() else "disabled",
     }
+
+
+app.include_router(
+    create_run_router(
+        RunRouteServices(
+            authenticate=_auth,
+            new_run=_new_run,
+            maybe_approval=_maybe_approval,
+            run_workflow=_run_workflow,
+            run_replay=_run_replay,
+            run_response=_run_response,
+            load_run=load_run,
+            list_runs=list_runs,
+            list_traces=list_traces,
+            save_run=save_run,
+            trace=_trace,
+            max_run_cost=lambda: max_run_cost,
+        )
+    )
+)
