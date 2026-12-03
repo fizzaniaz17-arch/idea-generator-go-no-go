@@ -1,7 +1,22 @@
-import re
 from typing import Literal
 from pydantic import BaseModel, Field
 from pydantic import field_validator
+
+
+def _normalize_email(value):
+    value = value.strip().lower()
+    local, separator, domain = value.partition("@")
+    domain_labels = domain.split(".")
+    if (
+        not separator
+        or "@" in domain
+        or not local
+        or any(character.isspace() for character in value)
+        or len(domain_labels) < 2
+        or any(not label for label in domain_labels)
+    ):
+        raise ValueError("A valid email address is required")
+    return value
 
 
 class StudentProfile(BaseModel):
@@ -22,10 +37,7 @@ class RegisterRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def validate_email(cls, value):
-        value = value.strip().lower()
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
-            raise ValueError("A valid email address is required")
-        return value
+        return _normalize_email(value)
 
 
 class LoginRequest(BaseModel):
@@ -35,10 +47,7 @@ class LoginRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def validate_email(cls, value):
-        value = value.strip().lower()
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
-            raise ValueError("A valid email address is required")
-        return value
+        return _normalize_email(value)
 
 
 class IdeaInput(BaseModel):

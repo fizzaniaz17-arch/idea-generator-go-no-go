@@ -38,7 +38,7 @@
     </div>
   </header>
   <main class="shell">
-    <div id="notice" class="status" role="status" aria-live="polite">Sign in to save your profile and run idea workflows.</div>
+    <output id="notice" class="status" aria-live="polite">Sign in to save your profile and run idea workflows.</output>
     <div class="columns">
       <aside>
         <section class="panel">
@@ -121,14 +121,16 @@
     notice.className = `status ${type}`;
   }
   function base() {
-    return apiAddress.value.trim().replace(/\/+$/, "");
+    let address = apiAddress.value.trim();
+    while (address.endsWith("/")) address = address.slice(0, -1);
+    return address;
   }
   function authHeaders() {
     return state.token ? { Authorization: `Bearer ${state.token}` } : {};
   }
-  async function api(path, method = "GET", body) {
+  async function api(path, method, body) {
     const response = await fetch(`${base()}${path}`, {
-      method,
+      method: method === undefined ? "GET" : method,
       headers: { "Content-Type": "application/json", ...authHeaders() },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -368,7 +370,7 @@
       for (const item of result.ideas) renderVerdict(item.verdict, section, item.idea);
       target.replaceChildren(section);
     } else if (result?.verdict) {
-      const idea = result.scores?.[0] ? { id: result.idea_id, title: result.idea_id, description: "" } : { id: result.idea_id, title: result.idea_id, description: "" };
+      const idea = { id: result.idea_id, title: result.idea_id, description: "" };
       api(`/ideas/${encodeURIComponent(result.idea_id)}`).then((stored) => {
         renderVerdict(result, target, { ...idea, ...stored });
       }).catch(() => renderVerdict(result, target, idea));

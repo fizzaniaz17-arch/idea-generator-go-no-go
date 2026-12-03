@@ -10,7 +10,7 @@ from pathlib import Path
 from time import monotonic, perf_counter
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 
 from services.common.cache import (
     cache_configured,
@@ -586,7 +586,7 @@ def _run_workflow(user_id, run_id, kind, payload):
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    return Path(__file__).with_name("index.html").read_text(encoding="utf-8")
+    return FileResponse(Path(__file__).with_name("index.html"), media_type="text/html")
 
 
 @app.post("/auth/register")
