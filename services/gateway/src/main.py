@@ -63,6 +63,8 @@ max_run_cost = float(os.getenv("MAX_RUN_COST_USD", "5"))
 approval_cost_threshold = float(os.getenv("APPROVAL_COST_THRESHOLD_USD", "0.05"))
 max_run_steps = int(os.getenv("MAX_RUN_STEPS", "20"))
 max_payload_bytes = int(os.getenv("MAX_PAYLOAD_BYTES", "1048576"))
+max_run_tokens = int(os.getenv("MAX_RUN_TOKENS", "20000"))
+max_run_pages = int(os.getenv("MAX_RUN_PAGES", "50"))
 
 # Synthetic cards are fixtures, not market evidence. They are never counted by the evidence gate.
 CARDS = [
@@ -360,6 +362,18 @@ def _run_response(run_id, status, **values):
     return {"run_id": run_id, "status": status, **values}
 
 
+def _apply_run_ceilings(payload):
+    token_ceiling = payload.get("token_ceiling") or max_run_tokens
+    page_ceiling = payload.get("page_ceiling") or max_run_pages
+    if token_ceiling > max_run_tokens:
+        raise HTTPException(status_code=422, detail="Token ceiling exceeds the configured per-run maximum")
+    if page_ceiling > max_run_pages:
+        raise HTTPException(status_code=422, detail="Page ceiling exceeds the configured per-run maximum")
+    payload["token_ceiling"] = token_ceiling
+    payload["page_ceiling"] = page_ceiling
+    return payload
+
+
 def _new_run(user_id, kind, payload, status, **data):
     run_id = f"run_{uuid.uuid4().hex[:12]}"
     save_run(run_id, user_id, kind, status, {"request": payload, **data})
@@ -368,6 +382,7 @@ def _new_run(user_id, kind, payload, status, **data):
 
 
 def _maybe_approval(user_id, run_id, kind, payload):
+    _apply_run_ceilings(payload)
     expected_cost = 0.35 if payload.get("deep_search") else 0.01
     budget = float(payload.get("budget_usd", 1.0))
     approval_required = payload.get("deep_search", False) or expected_cost > min(budget, approval_cost_threshold)
@@ -378,6 +393,8 @@ def _maybe_approval(user_id, run_id, kind, payload):
             "request": payload,
             "estimated_cost_usd": expected_cost,
             "requested_budget_usd": budget,
+            "token_ceiling": payload["token_ceiling"],
+            "page_ceiling": payload["page_ceiling"],
             "approval": "pending",
         }
         save_run(run_id, user_id, kind, "awaiting_approval", data)
@@ -387,13 +404,23 @@ def _maybe_approval(user_id, run_id, kind, payload):
             "orchestrator",
             "decision",
             "request_approval",
-            {"expected_cost_usd": expected_cost, "budget_usd": budget},
+            {
+                "expected_cost_usd": expected_cost,
+                "budget_usd": budget,
+                "token_ceiling": payload["token_ceiling"],
+                "page_ceiling": payload["page_ceiling"],
+            },
             {"status": "awaiting_approval"},
         )
         return _run_response(
             run_id,
             "awaiting_approval",
-            approval={"expected_cost_usd": expected_cost, "requested_budget_usd": budget},
+            approval={
+                "expected_cost_usd": expected_cost,
+                "requested_budget_usd": budget,
+                "token_ceiling": payload["token_ceiling"],
+                "page_ceiling": payload["page_ceiling"],
+            },
         )
     return None
 
@@ -459,7 +486,9 @@ def _execute_discover(user_id, run_id, payload, transition):
                 "estimated_cost_usd": 0.35 if payload["deep_search"] else 0.01,
                 "actual_cost_usd": 0.0,
                 "tokens_used": 0,
+                "token_ceiling": payload["token_ceiling"],
                 "pages_used": 0,
+                "page_ceiling": payload["page_ceiling"],
                 "steps_used": len(list_traces(run_id)) + 1,
             },
         },
@@ -524,7 +553,9 @@ def _execute_validate(user_id, run_id, payload, transition):
                 "estimated_cost_usd": 0.35 if payload["deep_search"] else 0.01,
                 "actual_cost_usd": 0.0,
                 "tokens_used": 0,
+                "token_ceiling": payload["token_ceiling"],
                 "pages_used": 0,
+                "page_ceiling": payload["page_ceiling"],
                 "steps_used": len(list_traces(run_id)) + 1,
             },
         },
@@ -631,7 +662,7 @@ def discover(
     authorization: str | None = Header(default=None),
 ):
     user_id = _auth(authorization)
-    request_data = payload.model_dump()
+    request_data = _apply_run_ceilings(payload.model_dump())
     run_id = _new_run(user_id, "discover", request_data, "running")
     pending = _maybe_approval(user_id, run_id, "discover", request_data)
     if pending:
@@ -647,7 +678,7 @@ def validate(
     authorization: str | None = Header(default=None),
 ):
     user_id = _auth(authorization)
-    request_data = payload.model_dump(exclude_none=True)
+    request_data = _apply_run_ceilings(payload.model_dump(exclude_none=True))
     run_id = _new_run(user_id, "validate", request_data, "running")
     if not request_data["idea"].get("estimated_hours"):
         save_run(
@@ -864,9 +895,29 @@ def approve(
         raise HTTPException(status_code=422, detail="Approved budget is below the estimated cost")
     if approved_budget > max_run_cost:
         raise HTTPException(status_code=422, detail="Approved budget exceeds the configured per-run maximum")
+    approved_tokens = payload.approved_token_ceiling or int(run["token_ceiling"])
+    approved_pages = payload.approved_page_ceiling or int(run["page_ceiling"])
+    if approved_tokens > int(run["token_ceiling"]):
+        raise HTTPException(status_code=422, detail="Approved token ceiling exceeds the requested ceiling")
+    if approved_pages > int(run["page_ceiling"]):
+        raise HTTPException(status_code=422, detail="Approved page ceiling exceeds the requested ceiling")
     request_data = run["request"]
     request_data["budget_usd"] = approved_budget
-    _trace(run_id, 3, "orchestrator", "decision", "approval_granted", {"budget_usd": approved_budget}, {"status": "approved"})
+    request_data["token_ceiling"] = approved_tokens
+    request_data["page_ceiling"] = approved_pages
+    _trace(
+        run_id,
+        3,
+        "orchestrator",
+        "decision",
+        "approval_granted",
+        {
+            "budget_usd": approved_budget,
+            "token_ceiling": approved_tokens,
+            "page_ceiling": approved_pages,
+        },
+        {"status": "approved"},
+    )
     background_tasks.add_task(_run_workflow, user_id, run_id, run["kind"], request_data)
     return _run_response(run_id, "running")
 
