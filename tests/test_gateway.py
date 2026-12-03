@@ -22,6 +22,14 @@ def test_health_and_ready():
         assert client.get("/ready").json()["status"] == "ready"
 
 
+def test_index_serves_static_html_response():
+    with TestClient(app) as client:
+        response = client.get("/")
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/html")
+        assert 'id="notice"' in response.text
+
+
 def test_register_login_and_profile_round_trip():
     with TestClient(app) as client:
         email = f"member1-{uuid.uuid4().hex}@example.com"
@@ -95,6 +103,14 @@ def test_invalid_email_and_invalid_profile_are_rejected():
         assert client.post(
             "/auth/register",
             json={"email": "not-an-email", "password": "project123"},
+        ).status_code == 422
+        assert client.post(
+            "/auth/register",
+            json={"email": "user@@example.com", "password": "project123"},
+        ).status_code == 422
+        assert client.post(
+            "/auth/register",
+            json={"email": "user@example..com", "password": "project123"},
         ).status_code == 422
         _, token = register(client)
         response = client.put(
