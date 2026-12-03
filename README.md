@@ -117,6 +117,8 @@ Open `http://127.0.0.1:8000`.
 ## Docker
 
 ```powershell
+Copy-Item .env.example .env
+# Edit .env and set a local-only POSTGRES_PASSWORD.
 docker compose up --build
 ```
 

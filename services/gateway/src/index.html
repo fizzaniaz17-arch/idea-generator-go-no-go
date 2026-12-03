@@ -1,12 +1,474 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Idea Validator</title><style>
-body{margin:0;font-family:Segoe UI,Arial,sans-serif;background:#f4f7fb;color:#172033}.nav{padding:16px 24px;background:#172033;color:white}.nav span{color:#6ee7b7}.wrap{max-width:1100px;margin:auto;padding:24px}.grid{display:grid;grid-template-columns:320px 1fr;gap:20px}.card{background:white;border-radius:12px;padding:18px;box-shadow:0 4px 18px #dfe6ef;margin-bottom:16px}input,select,textarea,button{width:100%;box-sizing:border-box;margin:6px 0;padding:10px;border:1px solid #ccd5e1;border-radius:8px}button{background:#2563eb;color:white;border:0;font-weight:700;cursor:pointer}.score{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.score div{background:#eef4ff;padding:8px;border-radius:8px}.badge{display:inline-block;padding:5px 10px;border-radius:999px;background:#dcfce7;color:#166534}.trace{height:180px;overflow:auto;background:#0f172a;color:#d1fae5;padding:10px;border-radius:8px;font-family:monospace;font-size:12px}@media(max-width:760px){.grid{grid-template-columns:1fr}}
-</style></head><body><div class="nav"><b>Idea Validator</b> <span>Go / No-Go</span></div><div class="wrap"><div class="grid"><div><div class="card"><h3>Login</h3><input id="user" value="demo"><button onclick="login()">Sign in</button></div><div class="card"><h3>Profile</h3><input id="skills" value="python, react" placeholder="Skills"><input id="hours" type="number" value="10" placeholder="Hours/week"><input id="weeks" type="number" value="12" placeholder="Weeks"><input id="team" type="number" value="2" placeholder="Team size"><select id="goal"><option>course_project</option><option>portfolio</option><option>startup</option></select><input id="interests" value="education" placeholder="Interests"><button onclick="saveProfile()">Save profile</button></div></div><div><div class="card"><h3>Discover</h3><input id="niche" placeholder="Niche (optional)"><button onclick="discover()">Discover ideas</button><div id="ideas"></div></div><div class="card"><h3>Validate idea</h3><input id="title" value="AI study planner"><textarea id="description">A tool that coordinates student study plans.</textarea><button onclick="validate()">Validate</button><div id="verdict"></div></div><div class="card"><h3>Live trace</h3><div class="trace" id="trace"></div></div></div></div></div><script>
-let token="";
-async function api(path,method='GET',body){const r=await fetch(path,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body?JSON.stringify(body):undefined});if(!r.ok)throw new Error(await r.text());return r.json()}
-async function login(){const r=await api('/auth/login','POST',{user_id:document.querySelector('#user').value});token=r.token}
-async function saveProfile(){await api('/profile','PUT',{user_id:'',skills:document.querySelector('#skills').value.split(',').map(x=>x.trim()),hours_per_week:+document.querySelector('#hours').value,weeks_available:+document.querySelector('#weeks').value,team_size:+document.querySelector('#team').value,compute:'laptop',goal:document.querySelector('#goal').value,interests:document.querySelector('#interests').value.split(',').map(x=>x.trim())});alert('Profile saved')}
-async function discover(){const r=await api('/discover','POST',{niche:document.querySelector('#niche').value});document.querySelector('#ideas').innerHTML=r.ideas.map(x=>`<div class="card"><b>${x.idea.title}</b><span class="badge">${x.verdict.verdict}</span><p>${x.idea.description}</p></div>`).join('');watch(r.run_id)}
-async function validate(){const r=await api('/validate','POST',{idea:{title:document.querySelector('#title').value,description:document.querySelector('#description').value,estimated_hours:180},estimated_hours:180});const v=r.result;document.querySelector('#verdict').innerHTML=`<h2>${v.verdict} · ${v.score}</h2><p><b>${v.stability}</b> · confidence ${v.confidence}</p><div class="score">${v.scores.map(s=>`<div><b>${s.dimension}</b><br>${s.score} / 5</div>`).join('')}</div>`;watch(r.run_id)}
-async function watch(id){const es=new EventSource('/runs/'+id+'/events');es.onmessage=e=>{document.querySelector('#trace').textContent+=e.data+'\\n';document.querySelector('#trace').scrollTop=1e9}}
-</script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Idea Generator | Go / No-Go</title>
+  <style>
+    :root{font-family:Inter,"Segoe UI",Arial,sans-serif;color:#142136;background:#f3f6fb;font-synthesis:none}
+    *{box-sizing:border-box}body{margin:0}.topbar{background:#15243b;color:white;padding:16px 24px;display:flex;justify-content:space-between;align-items:center;gap:20px}
+    .topbar h1{font-size:19px;margin:0}.topbar small{color:#b9c9dd}.api-config{display:flex;gap:8px;align-items:center;max-width:500px;width:55%}
+    .api-config input{background:#263b58;color:white;border:1px solid #536985}.shell{max-width:1280px;margin:24px auto;padding:0 20px}
+    .columns{display:grid;grid-template-columns:340px minmax(0,1fr);gap:20px;align-items:start}.panel,.result{background:white;border:1px solid #e1e8f0;border-radius:12px;padding:18px;margin-bottom:16px;box-shadow:0 3px 12px #1a2e4b0d}
+    h2{font-size:18px;margin:0 0 14px}h3{font-size:16px;margin:0 0 12px}.muted{color:#63728a;font-size:13px;line-height:1.5}.field{margin:10px 0}.field label{display:block;font-size:13px;font-weight:650;margin-bottom:5px}
+    input,select,textarea,button{font:inherit;width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;background:white;color:#142136}
+    textarea{min-height:90px;resize:vertical}button{background:#2456d6;border-color:#2456d6;color:white;font-weight:650;cursor:pointer;margin-top:8px}
+    button.secondary{background:#fff;color:#2456d6}button.danger{background:#a82b3a;border-color:#a82b3a}button:disabled{opacity:.55;cursor:not-allowed}
+    .button-row{display:flex;gap:8px}.button-row button{flex:1}.status{margin:0 0 16px;padding:12px 14px;border-radius:8px;background:#e8f0ff;color:#1b3d82}
+    .status.error{background:#fff0f0;color:#922d31}.status.success{background:#e8f8ee;color:#176a3a}.hidden{display:none!important}
+    .badge{display:inline-block;padding:5px 9px;border-radius:999px;background:#edf1f7;font-size:12px;font-weight:700}
+    .badge.go{background:#d9f5e4;color:#126a3b}.badge.pivot{background:#fff1cc;color:#765100}.badge.no-go{background:#ffe0e0;color:#8a2028}.badge.insufficient{background:#e8eaf0;color:#4c5667}
+    .score-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.score{padding:10px;border:1px solid #e1e8f0;border-radius:8px}.score strong{display:block;font-size:12px}.score span{font-size:19px;font-weight:750}
+    .gate-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:12px 0}.gate{padding:8px;background:#f6f8fb;border-radius:7px;font-size:13px}.pass{color:#176a3a}.fail{color:#a3222c}
+    .evidence{border-left:3px solid #9bb9ef;padding:8px 10px;margin:8px 0;background:#f8faff;font-size:13px}.evidence a{color:#2456d6}.evidence small{display:block;color:#63728a;margin-top:4px}
+    .trace{max-height:230px;overflow:auto;background:#111c2c;color:#c7f5df;border-radius:8px;padding:10px;font:12px/1.5 Consolas,monospace;white-space:pre-wrap}
+    .idea-card{border:1px solid #e1e8f0;border-radius:10px;padding:15px;margin-top:12px}.idea-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .inline{display:grid;grid-template-columns:1fr 1fr;gap:8px}.note{font-size:12px;color:#735315;background:#fff8df;border-radius:7px;padding:9px}
+    @media(max-width:850px){.columns{grid-template-columns:1fr}.api-config{width:60%}}
+    @media(max-width:560px){.topbar{display:block}.api-config{width:100%;margin-top:12px}.score-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div><h1>Idea Generator <small>Go / No-Go</small></h1></div>
+    <div class="api-config">
+      <label for="apiBase">API address</label>
+      <input id="apiBase" aria-label="API address" type="url">
+      <button id="saveApi" class="secondary" type="button">Set</button>
+    </div>
+  </header>
+  <main class="shell">
+    <output id="notice" class="status" aria-live="polite">Sign in to save your profile and run idea workflows.</output>
+    <div class="columns">
+      <aside>
+        <section class="panel">
+          <h2>Account</h2>
+          <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="username"></div>
+          <div class="field"><label for="password">Password</label><input id="password" type="password" minlength="8" autocomplete="current-password"></div>
+          <div class="button-row"><button id="register" type="button">Create account</button><button id="login" class="secondary" type="button">Sign in</button></div>
+          <button id="logout" class="secondary hidden" type="button">Sign out</button>
+        </section>
+        <section class="panel">
+          <h2>Student profile</h2>
+          <div class="field"><label for="skills">Skills (comma separated)</label><input id="skills" placeholder="Python, React"></div>
+          <div class="inline">
+            <div class="field"><label for="hours">Hours / week</label><input id="hours" type="number" min="1" max="168" value="10"></div>
+            <div class="field"><label for="weeks">Weeks</label><input id="weeks" type="number" min="1" max="52" value="12"></div>
+          </div>
+          <div class="inline">
+            <div class="field"><label for="team">Team size</label><input id="team" type="number" min="1" max="20" value="1"></div>
+            <div class="field"><label for="compute">Compute</label><select id="compute"><option>laptop</option><option>free_gpu</option><option>paid</option></select></div>
+          </div>
+          <div class="field"><label for="goal">Goal</label><select id="goal"><option value="startup">Startup</option><option value="portfolio">Portfolio</option><option value="course_project" selected>Course project</option></select></div>
+          <div class="field"><label for="interests">Interests (comma separated)</label><input id="interests" placeholder="Education, devtools"></div>
+          <button id="saveProfile" type="button">Save profile</button>
+        </section>
+        <section class="panel">
+          <h2>Idea history</h2>
+          <button id="refreshHistory" class="secondary" type="button">Refresh</button>
+          <div class="inline">
+            <div class="field"><label for="compareFirst">First idea</label><select id="compareFirst"></select></div>
+            <div class="field"><label for="compareSecond">Second idea</label><select id="compareSecond"></select></div>
+          </div>
+          <button id="compare" class="secondary" type="button">Compare six dimensions</button>
+          <div id="comparison"></div>
+          <div id="history"></div>
+        </section>
+      </aside>
+      <section>
+        <section class="panel">
+          <h2>Discover ideas</h2>
+          <div class="field"><label for="niche">Niche (optional)</label><input id="niche" placeholder="Education"></div>
+          <div class="inline">
+            <div class="field"><label for="discoverBudget">Budget (USD)</label><input id="discoverBudget" type="number" min="0" max="5" step="0.05" value="1"></div>
+            <div class="field"><label for="deepSearch">Search depth</label><select id="deepSearch"><option value="false">Standard</option><option value="true">Deep search (approval required)</option></select></div>
+          </div>
+          <button id="discover" type="button">Discover ideas</button>
+          <div id="discoverResults"></div>
+        </section>
+        <section class="panel">
+          <h2>Validate an idea</h2>
+          <div class="field"><label for="ideaTitle">Idea title</label><input id="ideaTitle" minlength="3" maxlength="160" value="Study planning tool"></div>
+          <div class="field"><label for="ideaDescription">Description</label><textarea id="ideaDescription" minlength="10" maxlength="5000">A tool that helps student teams coordinate study plans.</textarea></div>
+          <div class="inline">
+            <div class="field"><label for="ideaNiche">Niche tags</label><input id="ideaNiche" placeholder="education"></div>
+            <div class="field"><label for="estimateHours">Estimated build hours</label><input id="estimateHours" type="number" min="1" max="100000" placeholder="Leave blank to answer a question"></div>
+          </div>
+          <div class="inline">
+            <div class="field"><label for="validateBudget">Budget (USD)</label><input id="validateBudget" type="number" min="0" max="5" step="0.05" value="1"></div>
+            <div class="field"><label for="validateDeep">Search depth</label><select id="validateDeep"><option value="false">Standard</option><option value="true">Deep search (approval required)</option></select></div>
+          </div>
+          <button id="validate" type="button">Validate idea</button>
+          <div id="validateResult"></div>
+        </section>
+        <section class="panel">
+          <h2>Agent activity and trace</h2>
+          <div id="trace" class="trace" aria-live="polite">No run yet.</div>
+        </section>
+      </section>
+    </div>
+  </main>
+<script>
+(() => {
+  const state = { token: localStorage.getItem("ideaToken") || "", userId: localStorage.getItem("ideaUser") || "" };
+  const $ = (id) => document.getElementById(id);
+  const apiAddress = $("apiBase");
+  apiAddress.value = localStorage.getItem("ideaApiBase") || window.location.origin;
+
+  function show(message, type = "") {
+    const notice = $("notice");
+    notice.textContent = message;
+    notice.className = `status ${type}`;
+  }
+  function base() {
+    let address = apiAddress.value.trim();
+    while (address.endsWith("/")) address = address.slice(0, -1);
+    return address;
+  }
+  function authHeaders() {
+    return state.token ? { Authorization: `Bearer ${state.token}` } : {};
+  }
+  async function api(path, method, body) {
+    const response = await fetch(`${base()}${path}`, {
+      method: method === undefined ? "GET" : method,
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const value = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(value.detail || `Request failed (${response.status})`);
+    return value;
+  }
+  function words(value) {
+    return value.split(",").map((part) => part.trim()).filter(Boolean);
+  }
+  function el(tag, text, className) {
+    const item = document.createElement(tag);
+    if (text !== undefined) item.textContent = text;
+    if (className) item.className = className;
+    return item;
+  }
+  function button(text, handler, className = "secondary") {
+    const item = el("button", text, className);
+    item.type = "button";
+    item.addEventListener("click", handler);
+    return item;
+  }
+  async function account(path) {
+    const result = await api(path, "POST", { email: $("email").value, password: $("password").value });
+    state.token = result.token;
+    state.userId = result.user_id;
+    localStorage.setItem("ideaToken", state.token);
+    localStorage.setItem("ideaUser", state.userId);
+    $("logout").classList.remove("hidden");
+    show(`Signed in as ${state.userId}.`, "success");
+    await loadProfile();
+    await refreshHistory();
+  }
+  async function loadProfile() {
+    const profile = await api("/profile");
+    $("skills").value = profile.skills.join(", ");
+    $("hours").value = profile.hours_per_week;
+    $("weeks").value = profile.weeks_available;
+    $("team").value = profile.team_size;
+    $("compute").value = profile.compute;
+    $("goal").value = profile.goal;
+    $("interests").value = profile.interests.join(", ");
+  }
+  async function saveProfile() {
+    await api("/profile", "PUT", {
+      user_id: state.userId,
+      skills: words($("skills").value),
+      hours_per_week: Number($("hours").value),
+      weeks_available: Number($("weeks").value),
+      team_size: Number($("team").value),
+      compute: $("compute").value,
+      goal: $("goal").value,
+      interests: words($("interests").value),
+    });
+    show("Profile saved. New runs will use these settings.", "success");
+  }
+  function appendTrace(record) {
+    const output = $("trace");
+    if (output.textContent === "No run yet.") output.textContent = "";
+    output.textContent += `${record.ts} | ${record.agent} | ${record.kind} | ${record.tool} | $${record.cost_usd}\n`;
+    output.scrollTop = output.scrollHeight;
+  }
+  async function followRun(runId, target) {
+    target.replaceChildren(el("p", `Run ${runId}: connecting to progress stream…`, "muted"));
+    const response = await fetch(`${base()}/runs/${encodeURIComponent(runId)}/events`, { headers: authHeaders() });
+    if (!response.ok) throw new Error(`Could not read run events (${response.status})`);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const events = buffer.split("\n\n");
+      buffer = events.pop() || "";
+      for (const event of events) {
+        const line = event.split("\n").find((entry) => entry.startsWith("data: "));
+        if (line) {
+          const record = JSON.parse(line.slice(6));
+          appendTrace(record);
+        }
+      }
+    }
+    const run = await api(`/runs/${encodeURIComponent(runId)}`);
+    renderRun(run, target);
+    await refreshHistory();
+  }
+  function renderApproval(run, target) {
+    const box = el("div", undefined, "note");
+    box.append(el("p", `Deep search is paused. Estimated cost: $${run.estimated_cost_usd}. Current budget: $${run.requested_budget_usd}.`));
+    const budget = document.createElement("input");
+    budget.type = "number";
+    budget.min = String(run.estimated_cost_usd);
+    budget.max = "5";
+    budget.step = "0.05";
+    budget.value = String(Math.max(run.estimated_cost_usd, run.requested_budget_usd));
+    budget.setAttribute("aria-label", "Approved budget in USD");
+    box.append(budget);
+    box.append(button("Approve", async () => {
+      const response = await api(`/runs/${encodeURIComponent(run.id)}/approve`, "POST", {
+        decision: "approve", approved_budget_usd: Number(budget.value),
+      });
+      await followRun(response.run_id, target);
+    }, "primary"));
+    box.append(button("Decline", async () => {
+      const response = await api(`/runs/${encodeURIComponent(run.id)}/approve`, "POST", { decision: "decline" });
+      target.replaceChildren(el("p", `Run ${response.run_id} was declined.`));
+    }, "danger"));
+    target.replaceChildren(box);
+  }
+  function renderAnswer(run, target) {
+    const box = el("div", undefined, "note");
+    box.append(el("p", run.question || "Please provide a clarifying answer."));
+    const answer = document.createElement("input");
+    answer.type = "number";
+    answer.min = "1";
+    answer.max = "100000";
+    answer.placeholder = "Estimated total hours";
+    answer.setAttribute("aria-label", "Estimated total build hours");
+    box.append(answer);
+    box.append(button("Submit answer", async () => {
+      const response = await api(`/runs/${encodeURIComponent(run.id)}/answer`, "POST", { answer: `${answer.value} hours` });
+      if (response.status === "awaiting_approval") renderApproval(await api(`/runs/${encodeURIComponent(run.id)}`), target);
+      else await followRun(response.run_id, target);
+    }, "primary"));
+    target.replaceChildren(box);
+  }
+  function renderEvidence(item) {
+    const box = el("div", undefined, "evidence");
+    box.append(el("div", item.quote));
+    const status = item.verified ? "verified source" : "demo fixture — excluded from scoring";
+    const meta = el("small", `${item.source} · ${status}`);
+    try {
+      const url = new URL(item.url);
+      if (url.protocol === "https:" || url.protocol === "http:") {
+        const link = el("a", "Open source");
+        link.href = url.href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        meta.append(document.createTextNode(" · "), link);
+      }
+    } catch { /* Invalid evidence URLs are shown without a link. */ }
+    box.append(meta);
+    return box;
+  }
+  function renderVerdict(verdict, target, idea) {
+    const card = el("article", undefined, "idea-card");
+    const heading = el("div", undefined, "idea-head");
+    heading.append(el("h3", idea.title));
+    const badgeText = verdict.verdict.replaceAll("_", " ");
+    const badgeClass = verdict.verdict === "GO" ? "go" : verdict.verdict === "PIVOT" ? "pivot" : verdict.verdict === "NO-GO" ? "no-go" : "insufficient";
+    heading.append(el("span", badgeText, `badge ${badgeClass}`));
+    card.append(heading);
+    card.append(el("p", idea.description, "muted"));
+    card.append(el("p", `Score ${verdict.score}/100 · confidence ${verdict.confidence} · ${verdict.stability}`, "muted"));
+    const gates = el("div", undefined, "gate-list");
+    for (const [name, status] of Object.entries(verdict.gates)) {
+      gates.append(el("div", `${name}: ${status.toUpperCase()}`, `gate ${status === "pass" ? "pass" : "fail"}`));
+    }
+    card.append(gates);
+    if (verdict.gate_reasons && Object.keys(verdict.gate_reasons).length) {
+      for (const [name, reason] of Object.entries(verdict.gate_reasons)) card.append(el("p", `${name}: ${reason}`, "note"));
+    }
+    const scores = el("div", undefined, "score-grid");
+    for (const item of verdict.scores) {
+      const score = el("div", undefined, "score");
+      score.append(el("strong", item.dimension.replaceAll("_", " ")));
+      score.append(el("span", `${item.score}/5`));
+      score.append(el("small", ` · conf ${item.confidence}`));
+      scores.append(score);
+    }
+    card.append(scores);
+    card.append(el("p", `Weights: ${Object.entries(verdict.weights).map(([key, value]) => `${key} ${value}`).join(" · ")}`, "muted"));
+    if (verdict.sensitivity && verdict.sensitivity.reasons.length) {
+      card.append(el("p", `Sensitivity flips: ${verdict.sensitivity.reasons.join("; ")}`, "note"));
+    }
+    if (verdict.verdict === "INSUFFICIENT_EVIDENCE") {
+      card.append(el("p", "This result abstains because verified evidence or confidence is insufficient.", "note"));
+    }
+    const evidence = el("div");
+    evidence.append(el("strong", "Evidence"));
+    for (const item of verdict.evidence || []) evidence.append(renderEvidence(item));
+    card.append(evidence);
+    if (verdict.what_would_make_go && verdict.what_would_make_go.length) {
+      const choice = document.createElement("select");
+      choice.setAttribute("aria-label", "What-if improvement");
+      for (const option of verdict.what_would_make_go) {
+        const item = document.createElement("option");
+        item.value = JSON.stringify({ dimension: option.dimension, score: option.new_score });
+        item.textContent = option.change;
+        choice.append(item);
+      }
+      card.append(choice);
+      card.append(button("Apply suggested change", async () => {
+        const change = JSON.parse(choice.value);
+        const result = await api(`/ideas/${encodeURIComponent(idea.id)}/whatif`, "POST", {
+          idea_id: idea.id, ...change,
+        });
+        renderVerdict(result, target, idea);
+        show(`Created version ${result.version} for ${idea.title}.`, "success");
+        await refreshHistory();
+      }, "primary"));
+    }
+    const challenge = el("div", undefined, "inline");
+    const claim = document.createElement("input");
+    claim.placeholder = "Evidence-backed objection";
+    claim.setAttribute("aria-label", "Challenge claim");
+    const dimension = document.createElement("select");
+    dimension.setAttribute("aria-label", "Dimension to challenge");
+    for (const item of verdict.scores) {
+      const option = document.createElement("option");
+      option.value = item.dimension;
+      option.textContent = item.dimension.replaceAll("_", " ");
+      dimension.append(option);
+    }
+    challenge.append(claim, dimension);
+    card.append(challenge);
+    card.append(button("Challenge a claim", async () => {
+      const evidenceIds = (verdict.evidence || []).filter((item) => item.verified).map((item) => item.evidence_id);
+      const response = await api(`/ideas/${encodeURIComponent(idea.id)}/challenge`, "POST", {
+        idea_id: idea.id, claim: claim.value, dimension: dimension.value, evidence_ids: evidenceIds,
+      });
+      if (response.status === "accepted") renderVerdict(response.verdict, target, idea);
+      else show(response.result?.reason || "Challenge rejected: no verified supporting evidence.", "error");
+    }, "secondary"));
+    target.replaceChildren(card);
+  }
+  function renderRun(run, target) {
+    if (run.status === "awaiting_approval") return renderApproval(run, target);
+    if (run.status === "awaiting_answer") return renderAnswer(run, target);
+    if (run.status === "declined") return target.replaceChildren(el("p", "The requested search was declined."));
+    if (run.status === "failed") return target.replaceChildren(el("p", run.error || "Run failed.", "status error"));
+    if (run.status === "running") return target.replaceChildren(el("p", `Run ${run.id} is running…`, "muted"));
+    const result = run.result;
+    if (run.kind === "discover" && result?.ideas) {
+      const section = el("div");
+      for (const item of result.ideas) renderVerdict(item.verdict, section, item.idea);
+      target.replaceChildren(section);
+    } else if (result?.verdict) {
+      const idea = { id: result.idea_id, title: result.idea_id, description: "" };
+      api(`/ideas/${encodeURIComponent(result.idea_id)}`).then((stored) => {
+        renderVerdict(result, target, { ...idea, ...stored });
+      }).catch(() => renderVerdict(result, target, idea));
+    }
+  }
+  async function startRun(response, target) {
+    if (response.status === "awaiting_approval" || response.status === "awaiting_answer") {
+      return renderRun(await api(`/runs/${encodeURIComponent(response.run_id)}`), target);
+    }
+    await followRun(response.run_id, target);
+  }
+  async function discover() {
+    const response = await api("/discover", "POST", {
+      niche: $("niche").value.trim() || null,
+      interests: words($("interests").value),
+      deep_search: $("deepSearch").value === "true",
+      budget_usd: Number($("discoverBudget").value),
+    });
+    await startRun(response, $("discoverResults"));
+  }
+  async function validateIdea() {
+    const estimate = $("estimateHours").value;
+    const idea = {
+      title: $("ideaTitle").value,
+      description: $("ideaDescription").value,
+      niche_tags: words($("ideaNiche").value),
+    };
+    if (estimate) idea.estimated_hours = Number(estimate);
+    const response = await api("/validate", "POST", {
+      idea,
+      deep_search: $("validateDeep").value === "true",
+      budget_usd: Number($("validateBudget").value),
+    });
+    await startRun(response, $("validateResult"));
+  }
+  async function refreshHistory() {
+    const result = await api("/ideas");
+    const history = $("history");
+    const first = $("compareFirst");
+    const second = $("compareSecond");
+    first.replaceChildren();
+    second.replaceChildren();
+    history.replaceChildren();
+    for (const idea of result.ideas) {
+      for (const select of [first, second]) {
+        const option = document.createElement("option");
+        option.value = idea.id;
+        option.textContent = idea.title;
+        select.append(option);
+      }
+      const row = el("div", `${idea.title} · v${idea.version}`, "muted");
+      row.append(button("Versions", async () => {
+        const versions = await api(`/ideas/${encodeURIComponent(idea.id)}/versions`);
+        show(`${idea.title}: ${versions.versions.map((item) => `v${item.version} ${item.verdict.verdict}`).join(" · ")}`, "success");
+      }));
+      history.append(row);
+    }
+  }
+  async function compare() {
+    const firstId = $("compareFirst").value;
+    const secondId = $("compareSecond").value;
+    if (!firstId || !secondId) throw new Error("Save at least two ideas before comparing.");
+    const result = await api(`/compare?first_id=${encodeURIComponent(firstId)}&second_id=${encodeURIComponent(secondId)}`);
+    const table = document.createElement("table");
+    for (const [name, values] of Object.entries(result.dimensions)) {
+      const row = document.createElement("tr");
+      row.append(el("td", name.replaceAll("_", " ")), el("td", String(values.first)), el("td", String(values.second)));
+      table.append(row);
+    }
+    $("comparison").replaceChildren(table);
+  }
+  async function withErrors(action) {
+    try { await action(); }
+    catch (error) { show(error.message, "error"); }
+  }
+  $("saveApi").addEventListener("click", () => {
+    localStorage.setItem("ideaApiBase", base());
+    show(`API address set to ${base()}.`, "success");
+  });
+  $("register").addEventListener("click", () => withErrors(() => account("/auth/register")));
+  $("login").addEventListener("click", () => withErrors(() => account("/auth/login")));
+  $("logout").addEventListener("click", () => {
+    state.token = "";
+    state.userId = "";
+    localStorage.removeItem("ideaToken");
+    localStorage.removeItem("ideaUser");
+    show("Signed out.");
+  });
+  $("saveProfile").addEventListener("click", () => withErrors(saveProfile));
+  $("discover").addEventListener("click", () => withErrors(discover));
+  $("validate").addEventListener("click", () => withErrors(validateIdea));
+  $("refreshHistory").addEventListener("click", () => withErrors(refreshHistory));
+  $("compare").addEventListener("click", () => withErrors(compare));
+  if (state.token) {
+    $("logout").classList.remove("hidden");
+    withErrors(async () => { await loadProfile(); await refreshHistory(); });
+  }
+})();
+</script>
+</body>
+</html>
