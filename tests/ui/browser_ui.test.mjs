@@ -307,6 +307,7 @@ test("Discover, verdict challenge, what-if, history, and comparison work in the 
   await page.locator("#compareFirst").selectOption("idea-1");
   await page.locator("#compareSecond").selectOption("idea-2");
   await page.getByRole("button", { name: "Compare six dimensions" }).click();
+  await page.locator("#comparison table tr").nth(5).waitFor();
   assert.equal(await page.locator("#comparison table tr").count(), 6);
 
   await page.getByRole("button", { name: "Versions" }).first().click();
