@@ -2,7 +2,6 @@ import asyncio
 import json
 import logging
 import os
-import secrets
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -24,17 +23,11 @@ from services.common.schemas import (
     ApprovalRequest,
     ChallengeRequest,
     DiscoverRequest,
-    LoginRequest,
     PublicCriticRequest,
-    RegisterRequest,
-    StudentProfile,
     ValidateRequest,
     WhatIfRequest,
 )
 from services.common.storage import (
-    authenticate_user,
-    create_session,
-    create_user,
     database_ready,
     init_db,
     list_idea_versions,
@@ -42,15 +35,14 @@ from services.common.storage import (
     list_runs,
     list_traces,
     load_idea,
-    load_profile,
     load_run,
-    load_session_user,
     save_idea_version,
     save_run,
-    store_profile,
     store_trace,
 )
 from services.critic.src.guardrails import check_claim
+from services.gateway.src.routes.accounts import router as account_router
+from services.gateway.src.services.accounts import authenticated_user_id, get_profile
 from services.orchestrator.src.state_machine import WorkflowState, WorkflowStateMachine
 from services.verdict.src.engine import DIMENSIONS, VerdictEngine
 
@@ -104,6 +96,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Idea Generator Gateway", lifespan=lifespan)
+app.include_router(account_router)
 
 
 def validate_startup_environment():
@@ -192,22 +185,11 @@ def _trace(
 
 
 def _profile(user_id, interests=None):
-    return load_profile(user_id) or StudentProfile(
-        user_id=user_id,
-        interests=interests or [],
-    ).model_dump()
+    return get_profile(user_id, interests)
 
 
 def _auth(authorization):
-    if not authorization:
-        raise HTTPException(status_code=401, detail="Authorization required")
-    scheme, separator, token = authorization.partition(" ")
-    if not separator or scheme.lower() != "bearer" or not token.strip():
-        raise HTTPException(status_code=401, detail="Invalid authorization header")
-    user_id = load_session_user(token.strip())
-    if not user_id:
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
-    return user_id
+    return authenticated_user_id(authorization)
 
 
 def _evidence_for(profile, niche=None):
@@ -587,41 +569,6 @@ def _run_workflow(user_id, run_id, kind, payload):
 @app.get("/", response_class=HTMLResponse)
 def index():
     return FileResponse(Path(__file__).with_name("index.html"), media_type="text/html")
-
-
-@app.post("/auth/register")
-def register(payload: RegisterRequest):
-    try:
-        user_id = create_user(payload.email, payload.password)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    token = secrets.token_urlsafe(32)
-    create_session(token, user_id)
-    return {"token": token, "user_id": user_id}
-
-
-@app.post("/auth/login")
-def login(payload: LoginRequest):
-    user_id = authenticate_user(payload.email, payload.password)
-    if not user_id:
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-    token = secrets.token_urlsafe(32)
-    create_session(token, user_id)
-    return {"token": token, "user_id": user_id}
-
-
-@app.get("/profile")
-def get_profile(authorization: str | None = Header(default=None)):
-    user_id = _auth(authorization)
-    return _profile(user_id)
-
-
-@app.put("/profile")
-def update_profile(payload: StudentProfile, authorization: str | None = Header(default=None)):
-    user_id = _auth(authorization)
-    payload.user_id = user_id
-    store_profile(payload)
-    return payload
 
 
 @app.post("/discover", status_code=202)
