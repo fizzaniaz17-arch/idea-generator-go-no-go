@@ -17,6 +17,7 @@ from services.common.schemas import (
 @dataclass(frozen=True)
 class RunRouteServices:
     authenticate: Callable[..., Any]
+    apply_run_ceilings: Callable[..., Any]
     new_run: Callable[..., Any]
     maybe_approval: Callable[..., Any]
     run_workflow: Callable[..., Any]
@@ -40,7 +41,7 @@ def create_run_router(services: RunRouteServices) -> APIRouter:
         authorization: str | None = Header(default=None),
     ):
         user_id = services.authenticate(authorization)
-        request_data = payload.model_dump()
+        request_data = services.apply_run_ceilings(payload.model_dump())
         run_id = services.new_run(user_id, "discover", request_data, "running")
         pending = services.maybe_approval(user_id, run_id, "discover", request_data)
         if pending:
@@ -55,7 +56,7 @@ def create_run_router(services: RunRouteServices) -> APIRouter:
         authorization: str | None = Header(default=None),
     ):
         user_id = services.authenticate(authorization)
-        request_data = payload.model_dump(exclude_none=True)
+        request_data = services.apply_run_ceilings(payload.model_dump(exclude_none=True))
         run_id = services.new_run(user_id, "validate", request_data, "running")
         if not request_data["idea"].get("estimated_hours"):
             services.save_run(
@@ -199,15 +200,27 @@ def create_run_router(services: RunRouteServices) -> APIRouter:
             raise HTTPException(status_code=422, detail="Approved budget is below the estimated cost")
         if approved_budget > services.max_run_cost():
             raise HTTPException(status_code=422, detail="Approved budget exceeds the configured per-run maximum")
+        approved_tokens = payload.approved_token_ceiling or int(run["token_ceiling"])
+        approved_pages = payload.approved_page_ceiling or int(run["page_ceiling"])
+        if approved_tokens > int(run["token_ceiling"]):
+            raise HTTPException(status_code=422, detail="Approved token ceiling exceeds the requested ceiling")
+        if approved_pages > int(run["page_ceiling"]):
+            raise HTTPException(status_code=422, detail="Approved page ceiling exceeds the requested ceiling")
         request_data = run["request"]
         request_data["budget_usd"] = approved_budget
+        request_data["token_ceiling"] = approved_tokens
+        request_data["page_ceiling"] = approved_pages
         services.trace(
             run_id,
             3,
             "orchestrator",
             "decision",
             "approval_granted",
-            {"budget_usd": approved_budget},
+            {
+                "budget_usd": approved_budget,
+                "token_ceiling": approved_tokens,
+                "page_ceiling": approved_pages,
+            },
             {"status": "approved"},
         )
         background_tasks.add_task(services.run_workflow, user_id, run_id, run["kind"], request_data)
