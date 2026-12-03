@@ -108,7 +108,8 @@
       </section>
     </div>
   </main>
-<script>
+<script type="module">
+import { readRunEvents } from "/run-stream.mjs";
 (() => {
   const state = { token: localStorage.getItem("ideaToken") || "", userId: localStorage.getItem("ideaUser") || "" };
   const $ = (id) => document.getElementById(id);
@@ -195,28 +196,19 @@
   }
   async function followRun(runId, target) {
     target.replaceChildren(el("p", `Run ${runId}: connecting to progress stream…`, "muted"));
-    const response = await fetch(`${base()}/runs/${encodeURIComponent(runId)}/events`, { headers: authHeaders() });
-    if (!response.ok) throw new Error(`Could not read run events (${response.status})`);
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const events = buffer.split("\n\n");
-      buffer = events.pop() || "";
-      for (const event of events) {
-        const line = event.split("\n").find((entry) => entry.startsWith("data: "));
-        if (line) {
-          const record = JSON.parse(line.slice(6));
-          appendTrace(record);
-        }
-      }
+    try {
+      await readRunEvents(
+        `${base()}/runs/${encodeURIComponent(runId)}/events`,
+        authHeaders(),
+        appendTrace,
+      );
+      const run = await api(`/runs/${encodeURIComponent(runId)}`);
+      renderRun(run, target);
+      await refreshHistory();
+    } catch (error) {
+      target.replaceChildren(el("p", error.message || "Could not load run progress.", "status error"));
+      throw error;
     }
-    const run = await api(`/runs/${encodeURIComponent(runId)}`);
-    renderRun(run, target);
-    await refreshHistory();
   }
   function renderApproval(run, target) {
     const box = el("div", undefined, "note");
