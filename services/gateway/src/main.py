@@ -620,6 +620,14 @@ def index():
     return FileResponse(Path(__file__).with_name("index.html"), media_type="text/html")
 
 
+@app.get("/run-stream.mjs")
+def run_stream_script():
+    return FileResponse(
+        Path(__file__).with_name("run_stream.mjs"),
+        media_type="text/javascript",
+    )
+
+
 @app.post("/auth/register")
 def register(payload: RegisterRequest):
     try:

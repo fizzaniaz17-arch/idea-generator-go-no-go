@@ -28,6 +28,9 @@ def test_index_serves_static_html_response():
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/html")
         assert 'id="notice"' in response.text
+        stream_script = client.get("/run-stream.mjs")
+        assert stream_script.status_code == 200
+        assert stream_script.headers["content-type"].startswith("text/javascript")
 
 
 def test_register_login_and_profile_round_trip():
