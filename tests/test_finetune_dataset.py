@@ -1,0 +1,117 @@
+import json
+
+import pytest
+
+from jobs.finetune.prepare_dataset import (
+    DIMENSIONS,
+    load_examples,
+    prepare_dataset,
+    split_by_idea,
+)
+
+
+def _examples(idea_count: int = 3, *, human_checked: bool = True) -> list[dict]:
+    examples = []
+    for idea_number in range(idea_count):
+        for dimension in DIMENSIONS:
+            evidence_id = f"card_{idea_number}#c0"
+            examples.append(
+                {
+                    "example_id": f"idea_{idea_number}_{dimension}",
+                    "idea_id": f"idea_{idea_number}",
+                    "idea": {"problem": f"Problem {idea_number}"},
+                    "profile": {},
+                    "evidence": [{"evidence_id": evidence_id, "text": "Observed need"}],
+                    "dimension": dimension,
+                    "rubric_version": f"{dimension}@v3",
+                    "label": {
+                        "score": 3,
+                        "reason": "The evidence supports a moderate score.",
+                        "evidence_ids": [evidence_id],
+                    },
+                    "human_checked": human_checked,
+                }
+            )
+    return examples
+
+
+def _write_jsonl(path, examples: list[dict]) -> None:
+    path.write_text(
+        "".join(json.dumps(example) + "\n" for example in examples),
+        encoding="utf-8",
+    )
+
+
+def test_split_by_idea_is_reproducible_and_has_no_idea_leakage():
+    examples = _examples()
+
+    train, test = split_by_idea(examples, seed=13)
+    repeated_train, repeated_test = split_by_idea(examples, seed=13)
+
+    train_ideas = {example["idea_id"] for example in train}
+    test_ideas = {example["idea_id"] for example in test}
+    assert train == repeated_train
+    assert test == repeated_test
+    assert train_ideas.isdisjoint(test_ideas)
+    assert len(train) + len(test) == len(examples)
+
+
+def test_prepare_dataset_writes_splits_and_manifest(tmp_path):
+    source = tmp_path / "scorer-examples.jsonl"
+    output = tmp_path / "prepared"
+    _write_jsonl(source, _examples())
+
+    manifest = prepare_dataset(
+        source,
+        output,
+        minimum_train_examples=12,
+        minimum_human_checked_test_examples=6,
+    )
+
+    train = load_examples(output / "train.jsonl")
+    test = load_examples(output / "test.jsonl")
+    train_ideas = {example["idea_id"] for example in train}
+    test_ideas = {example["idea_id"] for example in test}
+    assert train_ideas.isdisjoint(test_ideas)
+    assert manifest["dataset_examples"] == 18
+    assert manifest["train_examples"] + manifest["test_examples"] == 18
+    assert manifest["human_checked_test_examples"] == 6
+    assert json.loads((output / "manifest.json").read_text(encoding="utf-8")) == manifest
+
+
+def test_prepare_dataset_rejects_unreviewed_test_set(tmp_path):
+    source = tmp_path / "scorer-examples.jsonl"
+    _write_jsonl(source, _examples(human_checked=False))
+
+    with pytest.raises(ValueError, match="human-checked"):
+        prepare_dataset(
+            source,
+            tmp_path / "prepared",
+            minimum_train_examples=12,
+            minimum_human_checked_test_examples=1,
+        )
+
+
+def test_loader_rejects_labels_that_cite_missing_evidence(tmp_path):
+    source = tmp_path / "scorer-examples.jsonl"
+    example = _examples(idea_count=1)[0]
+    example["label"]["evidence_ids"] = ["missing-card#c0"]
+    _write_jsonl(source, [example])
+
+    with pytest.raises(ValueError, match="unknown IDs"):
+        load_examples(source)
+
+
+def test_split_keeps_a_training_group_for_large_test_fraction():
+    train, test = split_by_idea(_examples(idea_count=2), test_fraction=0.99)
+
+    assert {example["idea_id"] for example in train}
+    assert {example["idea_id"] for example in test}
+
+
+def test_prepare_dataset_enforces_the_300_training_example_floor_by_default(tmp_path):
+    source = tmp_path / "scorer-examples.jsonl"
+    _write_jsonl(source, _examples())
+
+    with pytest.raises(ValueError, match="at least 300"):
+        prepare_dataset(source, tmp_path / "prepared")
