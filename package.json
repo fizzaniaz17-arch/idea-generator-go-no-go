@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "npm run test:ui",
     "test:ui": "node --test tests/ui/run_stream.test.mjs tests/ui/browser_ui.test.mjs"
   },
   "devDependencies": {

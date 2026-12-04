@@ -145,7 +145,7 @@ def test_session_remains_valid_across_app_restart():
         assert response.status_code == 200
 
 
-def test_discover_persists_run_trace_and_user_owned_ideas():
+def test_discover_persists_run_trace_and_user_owned_ideas(monkeypatch):
     with TestClient(app) as client:
         _, token = register(client)
         headers = {"Authorization": f"Bearer {token}"}
@@ -175,19 +175,65 @@ def test_discover_persists_run_trace_and_user_owned_ideas():
         assert len(saved_ideas) == 3
         assert client.get(f"/ideas/{saved_ideas[0]['id']}/versions", headers=headers).json()["versions"]
 
+        def unexpected_evidence_lookup(*_args, **_kwargs):
+            raise AssertionError("Replay must use evidence recorded in the source run")
+
+        monkeypatch.setattr(
+            gateway_main,
+            "_evidence_for",
+            unexpected_evidence_lookup,
+        )
         replay = client.post(f"/runs/{body['run_id']}/replay", headers=headers)
         assert replay.status_code == 202
         replay_result = client.get(f"/runs/{replay.json()['run_id']}", headers=headers).json()
         assert replay_result["status"] == "completed"
-        original_verdicts = [
-            item["verdict"]["verdict"] for item in ideas
+        original_results = [item["verdict"] for item in ideas]
+        replay_results = [item["verdict"] for item in replay_result["result"]["results"]]
+        assert [item["verdict"] for item in replay_results] == [
+            item["verdict"] for item in original_results
         ]
-        replay_verdicts = [
-            item["verdict"]["verdict"]
-            for item in replay_result["result"]["results"]
+        assert [item["scores"] for item in replay_results] == [
+            item["scores"] for item in original_results
         ]
-        assert replay_verdicts == original_verdicts
         assert client.get(f"/runs/{replay.json()['run_id']}/trace", headers=headers).json()
+
+
+def test_profile_change_changes_idea_feasibility():
+    with TestClient(app) as client:
+        _, token = register(client)
+        headers = {"Authorization": f"Bearer {token}"}
+
+        for hours_per_week in (5, 10):
+            profile = client.get("/profile", headers=headers).json()
+            profile["hours_per_week"] = hours_per_week
+            profile["weeks_available"] = 10
+            assert client.put("/profile", headers=headers, json=profile).status_code == 200
+
+            started = client.post(
+                "/validate",
+                headers=headers,
+                json={
+                    "idea": {
+                        "title": "Campus planner",
+                        "description": "A planner for coordinating student project work.",
+                        "estimated_hours": 100,
+                    }
+                },
+            )
+            assert started.status_code == 202
+            run = client.get(
+                f"/runs/{started.json()['run_id']}",
+                headers=headers,
+            ).json()
+            feasibility = next(
+                score
+                for score in run["result"]["scores"]
+                if score["dimension"] == "feasibility"
+            )
+            if hours_per_week == 5:
+                assert feasibility["score"] == 2.5
+            else:
+                assert feasibility["score"] == 5.0
 
 
 def test_prometheus_metrics_preserve_authenticated_json_metrics():
