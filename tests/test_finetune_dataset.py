@@ -113,8 +113,10 @@ def test_split_keeps_a_training_group_for_large_test_fraction():
 
 @pytest.mark.parametrize("fraction", [0, 1, float("nan"), float("inf")])
 def test_split_rejects_non_finite_or_out_of_range_test_fraction(fraction):
+    examples = _examples()
+
     with pytest.raises(ValueError, match="test_fraction"):
-        split_by_idea(_examples(), test_fraction=fraction)
+        split_by_idea(examples, test_fraction=fraction)
 
 
 def test_prepare_dataset_rejects_paths_outside_workspace(tmp_path):
