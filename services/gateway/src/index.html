@@ -448,13 +448,15 @@ import { readRunEvents } from "/run-stream.mjs";
   });
   $("register").addEventListener("click", () => withErrors(() => account("/auth/register")));
   $("login").addEventListener("click", () => withErrors(() => account("/auth/login")));
-  $("logout").addEventListener("click", () => {
+  $("logout").addEventListener("click", () => withErrors(async () => {
+    await api("/auth/logout", "POST", {});
     state.token = "";
     state.userId = "";
     localStorage.removeItem("ideaToken");
     localStorage.removeItem("ideaUser");
+    $("logout").classList.add("hidden");
     show("Signed out.");
-  });
+  }));
   $("saveProfile").addEventListener("click", () => withErrors(saveProfile));
   $("discover").addEventListener("click", () => withErrors(discover));
   $("validate").addEventListener("click", () => withErrors(validateIdea));

@@ -72,6 +72,19 @@ def test_register_login_and_profile_round_trip():
         assert logged_in.status_code == 200
 
 
+def test_logout_revokes_bearer_token():
+    with TestClient(app) as client:
+        _, token = register(client)
+        headers = {"Authorization": f"Bearer {token}"}
+
+        logged_out = client.post("/auth/logout", headers=headers)
+
+        assert logged_out.status_code == 200
+        assert logged_out.json() == {"status": "signed_out"}
+        assert client.get("/profile", headers=headers).status_code == 401
+        assert client.post("/auth/logout", headers=headers).status_code == 401
+
+
 def test_login_rejects_wrong_password():
     with TestClient(app) as client:
         email = f"wrong-password-{uuid.uuid4().hex}@example.com"

@@ -8,7 +8,7 @@ This roadmap describes the ordered work for Member 1. Member 2 owns data, RAG, m
 
 ## Current status — 2026-12-04
 
-The Member 1 gateway, profile, browser UI, verdict, challenge/what-if and local trace/replay paths are implemented. The current branch has passing Python, Ruff and browser UI checks. Acceptance tests now verify that a saved profile changes feasibility and that replay uses recorded evidence and scores without retrieving evidence again.
+The Member 1 gateway, profile, browser UI, verdict, challenge/what-if, server-side sign-out and local trace/replay paths are implemented. The current branch has passing Python, Ruff and browser UI checks. Acceptance tests verify that sign-out revokes the bearer token, profile changes affect feasibility, and replay uses recorded evidence and scores without retrieving evidence again.
 
 The following work is still open before Member 1 can be signed off end-to-end:
 
