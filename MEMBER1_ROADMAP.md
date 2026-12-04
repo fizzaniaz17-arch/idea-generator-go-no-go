@@ -6,6 +6,28 @@
 
 This roadmap describes the ordered work for Member 1. Member 2 owns data, RAG, model scoring, AgenticOps infrastructure and platform delivery. Member 1 must not implement those modules directly.
 
+## Current status — 2026-12-04
+
+The Member 1 gateway, profile, browser UI, verdict, challenge/what-if and local trace/replay paths are implemented. The current branch has passing Python, Ruff and browser UI checks. Acceptance tests now verify that a saved profile changes feasibility and that replay uses recorded evidence and scores without retrieving evidence again.
+
+The following work is still open before Member 1 can be signed off end-to-end:
+
+- Integrate Discover/Validate with Member 2's real retrieval, scorer and AgenticOps services. The current gateway uses synthetic fixture cards and deterministic local scores; the `kb`, `scorer` and `agentops` services are not called by the gateway.
+- Complete the orchestrator's real parallel scoring, retries/backoff, upstream timeouts, three-round skeptic flow and externally stored traces after those service contracts are agreed.
+- Run the full Compose stack and PostgreSQL/Redis integration checks. Docker Compose configuration validates, but the local Docker engine is unavailable in this environment.
+- Capture the required screenshots and reproducible integrated demo; update and sign the contribution record jointly.
+- Obtain Member 2's PR review and approval before merging.
+
+### Member 2 handoff needed
+
+Please request the following from Member 2 before implementing the integrated workflow:
+
+1. Confirm the deployable URLs and request/response contracts for `POST /search`, `POST /score` (including all six dimensions), and the AgenticOps trace endpoint.
+2. Provide source-verification and failure semantics for empty results, timeouts, retries and prompt-injection flags.
+3. Make the current Compose services available with their seed data/model artifacts and confirm the expected end-to-end demo scenario.
+
+Do not share credentials in source control; provide local-only environment variable names and setup instructions.
+
 ## Working rules
 
 1. Create one GitHub issue for every roadmap task.
