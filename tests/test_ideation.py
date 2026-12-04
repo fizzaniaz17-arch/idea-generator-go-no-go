@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from services.ideation.src import main as ideation_main
 from services.kb.src.main import CardRecord
+from services.niche.src import main as niche_main
 
 
 def _card(card_id: str, source: str, text: str) -> CardRecord:
@@ -81,6 +82,7 @@ def test_generate_rejects_more_than_three_debate_rounds(cards):
 
 def test_generate_api_validates_payload_and_propagates_empty_snapshot(monkeypatch, cards):
     monkeypatch.setattr(ideation_main, "load_cards", lambda: cards)
+    monkeypatch.setattr(niche_main, "load_cards", lambda: cards)
 
     with TestClient(ideation_main.app) as client:
         invalid = client.post("/generate", json={"max_rounds": 4})

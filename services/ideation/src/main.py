@@ -6,8 +6,11 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from services.kb.src.main import CardRecord, SearchError, load_cards
 from services.niche.src.main import NicheAnalysisError, analyze
+from services.niche.src.main import health as niche_health
+from services.niche.src.main import ready as niche_ready
 
 MAX_DEBATE_ROUNDS = 3
+DEBATE_ROUND_NUMBERS = tuple(range(1, MAX_DEBATE_ROUNDS + 1))
 
 
 class GenerateRequest(BaseModel):
@@ -91,7 +94,9 @@ def _idea_from_gap(
         )
 
     debate = []
-    for round_number in range(1, max_rounds + 1):
+    for round_number in DEBATE_ROUND_NUMBERS:
+        if round_number > max_rounds:
+            break
         if round_number == 1:
             proposal = f"Propose validating a focused workflow around '{phrase}' for {target_users}."
         else:
@@ -205,7 +210,10 @@ def generate(
     }
 
 
-@app.post("/generate")
+@app.post(
+    "/generate",
+    responses={503: {"description": "Knowledge-base snapshot could not be loaded."}},
+)
 def generate_endpoint(payload: GenerateRequest) -> dict[str, object]:
     try:
         return generate(payload)
@@ -213,14 +221,10 @@ def generate_endpoint(payload: GenerateRequest) -> dict[str, object]:
         raise HTTPException(status_code=503, detail=str(error)) from error
 
 
-@app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
-
-
-@app.get("/ready")
-def ready() -> dict[str, object]:
-    try:
-        return {"status": "ready", "cards": len(load_cards())}
-    except SearchError as error:
-        raise HTTPException(status_code=503, detail="Unable to load knowledge base cards") from error
+app.add_api_route("/health", niche_health, methods=["GET"])
+app.add_api_route(
+    "/ready",
+    niche_ready,
+    methods=["GET"],
+    responses={503: {"description": "Knowledge-base snapshot could not be loaded."}},
+)
