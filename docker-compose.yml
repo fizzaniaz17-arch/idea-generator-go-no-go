@@ -20,11 +20,17 @@ services:
       APP_ENV: compose
       DATABASE_URL: postgresql://${POSTGRES_USER:-idea_app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-idea_validator}
       REDIS_URL: redis://redis:6379/0
+      KB_URL: ${KB_URL:-http://kb:8000}
+      SCORER_URL: ${SCORER_URL:-http://scorer:8000}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+      kb:
+        condition: service_started
+      scorer:
+        condition: service_started
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s
