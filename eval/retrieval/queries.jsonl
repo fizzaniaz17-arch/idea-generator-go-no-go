@@ -1,0 +1,20 @@
+{"query":"async standup remote teams","relevant_card_ids":["card_eval_async_team"]}
+{"query":"encrypted local markdown notes","relevant_card_ids":["card_eval_private_notes"]}
+{"query":"campus food surplus meals","relevant_card_ids":["card_eval_food_surplus"]}
+{"query":"dependency license compliance","relevant_card_ids":["card_eval_license_scan"]}
+{"query":"screen reader accessibility testing","relevant_card_ids":["card_eval_accessibility"]}
+{"query":"carbon emissions build pipeline scheduler","relevant_card_ids":["card_eval_carbon_build"]}
+{"query":"clinic appointment waitlist no shows","relevant_card_ids":["card_eval_clinic_waitlist"]}
+{"query":"teacher curriculum lesson plans","relevant_card_ids":["card_eval_lesson_plans"]}
+{"query":"duplicate invoice anomaly small business","relevant_card_ids":["card_eval_invoice_anomaly"]}
+{"query":"soil moisture irrigation small farms","relevant_card_ids":["card_eval_farm_irrigation"]}
+{"query":"nonprofit volunteer shift scheduling","relevant_card_ids":["card_eval_volunteer_shift"]}
+{"query":"language learner pronunciation feedback","relevant_card_ids":["card_eval_language_practice"]}
+{"query":"indie game beta bug triage","relevant_card_ids":["card_eval_game_triage"]}
+{"query":"idle cloud GPU cost monitoring","relevant_card_ids":["card_eval_gpu_cost"]}
+{"query":"research paper literature reading group","relevant_card_ids":["card_eval_paper_group"]}
+{"query":"ecommerce return shipping logistics","relevant_card_ids":["card_eval_return_logistics"]}
+{"query":"private sleep habits journal","relevant_card_ids":["card_eval_sleep_habits"]}
+{"query":"municipal citizen pothole reports repair","relevant_card_ids":["card_eval_pothole_reports"]}
+{"query":"multilingual museum audio guide translation","relevant_card_ids":["card_eval_museum_audio"]}
+{"query":"food bank expiry inventory alerts","relevant_card_ids":["card_eval_foodbank_inventory"]}
