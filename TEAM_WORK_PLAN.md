@@ -4,11 +4,10 @@ This plan divides implementation work across two students while keeping one pers
 
 ## Current status (2026-12-04)
 
-- The Member 1 gateway, authentication/profile flows, orchestration, verdict engine, critic, and UI baseline are implemented in the repository.
-- [PR #32](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/32) adds UI and acceptance coverage; [PR #43](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/43) adds server-side session revocation. Both have passing checks and await review; #43 is stacked on #32.
-- [PR #46](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/46) integrates gateway retrieval, scoring, and ideation clients with mocked contract tests. Its checks pass, but Member 2 confirmation of evidence provenance and service contracts is still needed ([issue #25](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/25)).
-- [PR #47](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/47) wires existing KB and scorer services into Compose. Its checks pass; live service startup has not been verified.
-- Remaining joint/M2 dependencies: Member 2 review and contract confirmation; ideation container packaging (it is not currently in Compose); and a live Compose/demo run. Do not treat mocked contract tests as runtime integration evidence.
+- Member 1 PRs [#32](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/32), [#43](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/43), [#46](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/46), [#47](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/47), and [#49](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/49) are merged to `main`.
+- Member 1 validation passes: Python tests (136 passed), UI tests (8 passed), Ruff, and `docker compose --env-file .env.example config`. The Docker Desktop Linux daemon is unavailable, so no services have been started together.
+- The Member 1 feature backlog below is implemented and tested. The UI displays trace progress and cost fields, but actual token/page/cost measurement remains a Member 2 dependency ([issue #27](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/27)).
+- Remaining joint/M2 dependencies: confirm the upstream evidence/service contracts ([issue #25](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/25)); package ideation for Compose; and complete live integration and submission evidence ([issues #26](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/26) and [#31](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/31)). Member 2's retrieval, niche, ideation, and scorer PRs #34, #36, #38, and #40 remain open.
 
 ## Ownership summary
 
@@ -31,41 +30,41 @@ This plan divides implementation work across two students while keeping one pers
 
 ### Milestone 1 — Gateway and profile
 
-- [ ] Create M1 routes for register and login.
-- [ ] Add runtime API configuration.
-- [ ] Add input validation and rate limiting.
-- [ ] Create profile read and update routes.
-- [ ] Add profile persistence and migration support.
-- [ ] Add UI for login and profile.
-- [ ] Create gateway component tests.
+- [x] Create M1 routes for register and login.
+- [x] Add runtime API configuration.
+- [x] Add input validation and rate limiting.
+- [x] Create profile read and update routes.
+- [x] Add profile persistence and migration support.
+- [x] Add UI for login and profile.
+- [x] Create gateway component tests.
 
 ### Milestone 2 — Orchestration and verdict
 
-- [ ] Create Discover and Validate state machines.
-- [ ] Add run status and SSE/WebSocket events.
-- [ ] Add approval and answer endpoints.
-- [ ] Implement profile weights and thresholds.
-- [ ] Implement all hard gates.
-- [ ] Implement confidence and stable/borderline checks.
-- [ ] Implement what-if and version creation.
-- [ ] Add unit tests for thresholds, every gate, and the worked example.
+- [x] Create Discover and Validate state machines.
+- [x] Add run status and SSE/WebSocket events.
+- [x] Add approval and answer endpoints.
+- [x] Implement profile weights and thresholds.
+- [x] Implement all hard gates.
+- [x] Implement confidence and stable/borderline checks.
+- [x] Implement what-if and version creation.
+- [x] Add unit tests for thresholds, every gate, deterministic output, and the worked example.
 
 ### Milestone 3 — User capabilities
 
-- [ ] Show verdict card and evidence links.
-- [ ] Implement challenge UI and claim review.
-- [ ] Add idea history and version comparison.
-- [ ] Implement insufficient-evidence view.
-- [ ] Add live cost and agent progress.
-- [ ] Add API and UI integration tests.
+- [x] Show verdict card and evidence links.
+- [x] Implement challenge UI and claim review.
+- [x] Add idea history and version comparison.
+- [x] Implement insufficient-evidence view.
+- [x] Add live agent progress and trace-cost display; actual measured usage remains a Member 2 dependency (#27).
+- [x] Add API and UI integration tests.
 
 ### Member 1 acceptance evidence
 
-- One profile changes an idea verdict or feasibility result.
-- Invalid authentication and invalid payloads are rejected.
-- Verdict is identical for identical input.
-- Every hard gate has a focused test.
-- What-if produces a traceable version 2.
+- [x] One profile changes an idea verdict or feasibility result.
+- [x] Invalid authentication and invalid payloads are rejected.
+- [x] Verdict is identical for identical input.
+- [x] Every hard gate has a focused test.
+- [x] What-if produces a traceable version 2.
 
 ## Member 2 task backlog
 
