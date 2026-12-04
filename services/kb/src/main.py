@@ -281,7 +281,7 @@ def search(
         keyword_score = raw_keyword[index] / max_keyword if max_keyword else 0.0
         vector_score = _cosine(query_embedding, _embedding(tokenized_documents[index]))
         rerank_score = _rerank_score(query_tokens, chunk)
-        if keyword_score == 0.0 and rerank_score == 0.0:
+        if keyword_score <= 0.0 and rerank_score <= 0.0:
             continue
         combined = 0.55 * keyword_score + 0.25 * vector_score + 0.20 * rerank_score
         ranked.append((combined, chunk, keyword_score, vector_score, rerank_score))
@@ -314,7 +314,10 @@ def search(
     return {"items": items, "total": len(ranked_cards)}
 
 
-@app.post("/search")
+@app.post(
+    "/search",
+    responses={503: {"description": "Knowledge-base snapshot could not be loaded."}},
+)
 def search_endpoint(payload: SearchRequest) -> dict[str, object]:
     try:
         return search(payload)
@@ -327,7 +330,10 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/ready")
+@app.get(
+    "/ready",
+    responses={503: {"description": "Knowledge-base snapshot could not be loaded."}},
+)
 def ready() -> dict[str, object]:
     try:
         count = len(load_cards())
