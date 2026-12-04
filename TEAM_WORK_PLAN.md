@@ -2,6 +2,14 @@
 
 This plan divides implementation work across two students while keeping one person aware of the complete system.
 
+## Current status (2026-12-04)
+
+- The Member 1 gateway, authentication/profile flows, orchestration, verdict engine, critic, and UI baseline are implemented in the repository.
+- [PR #32](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/32) adds UI and acceptance coverage; [PR #43](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/43) adds server-side session revocation. Both have passing checks and await review; #43 is stacked on #32.
+- [PR #46](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/46) integrates gateway retrieval, scoring, and ideation clients with mocked contract tests. Its checks pass, but Member 2 confirmation of evidence provenance and service contracts is still needed ([issue #25](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/25)).
+- [PR #47](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/47) wires existing KB and scorer services into Compose. Its checks pass; live service startup has not been verified.
+- Remaining joint/M2 dependencies: Member 2 review and contract confirmation; ideation container packaging (it is not currently in Compose); and a live Compose/demo run. Do not treat mocked contract tests as runtime integration evidence.
+
 ## Ownership summary
 
 | Area | Member 1 | Member 2 | Shared verification |
