@@ -66,6 +66,7 @@ def test_prepare_dataset_writes_splits_and_manifest(tmp_path):
         output,
         minimum_train_examples=12,
         minimum_human_checked_test_examples=6,
+        workspace_root=tmp_path,
     )
 
     train = load_examples(output / "train.jsonl")
@@ -89,6 +90,7 @@ def test_prepare_dataset_rejects_unreviewed_test_set(tmp_path):
             tmp_path / "prepared",
             minimum_train_examples=12,
             minimum_human_checked_test_examples=1,
+            workspace_root=tmp_path,
         )
 
 
@@ -109,9 +111,41 @@ def test_split_keeps_a_training_group_for_large_test_fraction():
     assert {example["idea_id"] for example in test}
 
 
+@pytest.mark.parametrize("fraction", [0, 1, float("nan"), float("inf")])
+def test_split_rejects_non_finite_or_out_of_range_test_fraction(fraction):
+    with pytest.raises(ValueError, match="test_fraction"):
+        split_by_idea(_examples(), test_fraction=fraction)
+
+
+def test_prepare_dataset_rejects_paths_outside_workspace(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    source = workspace / "examples.jsonl"
+    _write_jsonl(source, _examples())
+
+    with pytest.raises(ValueError, match="inside the workspace root"):
+        prepare_dataset(
+            source,
+            tmp_path / "outside",
+            minimum_train_examples=12,
+            minimum_human_checked_test_examples=1,
+            workspace_root=workspace,
+        )
+
+
+def test_prepare_dataset_rejects_input_outside_workspace(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    source = tmp_path / "examples.jsonl"
+    _write_jsonl(source, _examples())
+
+    with pytest.raises(ValueError, match="inside the workspace root"):
+        prepare_dataset(source, "prepared", workspace_root=workspace)
+
+
 def test_prepare_dataset_enforces_the_300_training_example_floor_by_default(tmp_path):
     source = tmp_path / "scorer-examples.jsonl"
     _write_jsonl(source, _examples())
 
     with pytest.raises(ValueError, match="at least 300"):
-        prepare_dataset(source, tmp_path / "prepared")
+        prepare_dataset(source, tmp_path / "prepared", workspace_root=tmp_path)

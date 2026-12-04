@@ -39,7 +39,8 @@ python jobs/finetune/prepare_dataset.py `
 The command requires at least 300 training examples across all six dimensions, makes a reproducible
 80/20 split by `idea_id`, and requires at least 60 `human_checked` examples in the test split.
 It writes `train.jsonl`, `test.jsonl`, and a `manifest.json` to the output directory. Reviewers
-should inspect the split manifest and labels before training.
+should inspect the split manifest and labels before training. Input and output paths must resolve
+inside the repository workspace.
 
 The training run remains a separate deliverable: train a 1B–3B open model with LoRA/QLoRA,
 merge the adapter, quantify if needed, and serve behind `/score`, `/health`, and `/ready`.

@@ -5,6 +5,7 @@ import random
 from pathlib import Path
 from typing import Any
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DIMENSIONS = (
     "demand_pain",
     "competition",
@@ -50,19 +51,11 @@ def _json_object(
     return value
 
 
-def validate_example(payload: Any, line_number: int) -> dict[str, Any]:
-    if not isinstance(payload, dict):
-        raise _fail(line_number, "the row must be a JSON object")
-
-    example_id = _required_text(payload, "example_id", line_number)
-    idea_id = _required_text(payload, "idea_id", line_number)
-    dimension = _required_text(payload, "dimension", line_number)
-    if dimension not in DIMENSIONS:
-        raise _fail(line_number, f"'dimension' must be one of {', '.join(DIMENSIONS)}")
-
-    idea = _json_object(payload, "idea", line_number)
-    profile = _json_object(payload, "profile", line_number, required=False)
-    rubric_version = _required_text(payload, "rubric_version", line_number)
+def _validate_rubric_version(
+    dimension: str,
+    rubric_version: str,
+    line_number: int,
+) -> None:
     version_prefix = f"{dimension}@v"
     version_number = rubric_version.removeprefix(version_prefix)
     if (
@@ -75,7 +68,11 @@ def validate_example(payload: Any, line_number: int) -> dict[str, Any]:
             f"'rubric_version' must use the form '{dimension}@v<number>'",
         )
 
-    evidence_value = payload.get("evidence")
+
+def _validate_evidence(
+    evidence_value: Any,
+    line_number: int,
+) -> tuple[list[dict[str, str]], set[str]]:
     if not isinstance(evidence_value, list):
         raise _fail(line_number, "'evidence' must be a list")
     evidence: list[dict[str, str]] = []
@@ -94,8 +91,15 @@ def validate_example(payload: Any, line_number: int) -> dict[str, Any]:
             raise _fail(line_number, f"duplicate evidence_id '{normalized_id}'")
         evidence_ids.add(normalized_id)
         evidence.append({"evidence_id": normalized_id, "text": text.strip()})
+    return evidence, evidence_ids
 
-    label = payload.get("label")
+
+def _validate_label(
+    value: Any,
+    evidence_ids: set[str],
+    line_number: int,
+) -> dict[str, Any]:
+    label = value
     if not isinstance(label, dict):
         raise _fail(line_number, "'label' must be an object")
     score = label.get("score")
@@ -124,7 +128,29 @@ def validate_example(payload: Any, line_number: int) -> dict[str, Any]:
             line_number,
             f"'label.evidence_ids' references unknown IDs: {', '.join(sorted(unknown_ids))}",
         )
+    return {
+        "score": float(score),
+        "reason": reason.strip(),
+        "evidence_ids": normalized_cited_ids,
+    }
 
+
+def validate_example(payload: Any, line_number: int) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise _fail(line_number, "the row must be a JSON object")
+
+    example_id = _required_text(payload, "example_id", line_number)
+    idea_id = _required_text(payload, "idea_id", line_number)
+    dimension = _required_text(payload, "dimension", line_number)
+    if dimension not in DIMENSIONS:
+        raise _fail(line_number, f"'dimension' must be one of {', '.join(DIMENSIONS)}")
+
+    idea = _json_object(payload, "idea", line_number)
+    profile = _json_object(payload, "profile", line_number, required=False)
+    rubric_version = _required_text(payload, "rubric_version", line_number)
+    _validate_rubric_version(dimension, rubric_version, line_number)
+    evidence, evidence_ids = _validate_evidence(payload.get("evidence"), line_number)
+    label = _validate_label(payload.get("label"), evidence_ids, line_number)
     human_checked = payload.get("human_checked")
     if not isinstance(human_checked, bool):
         raise _fail(line_number, "'human_checked' must be a boolean")
@@ -137,11 +163,7 @@ def validate_example(payload: Any, line_number: int) -> dict[str, Any]:
         "evidence": evidence,
         "dimension": dimension,
         "rubric_version": rubric_version,
-        "label": {
-            "score": float(score),
-            "reason": reason.strip(),
-            "evidence_ids": normalized_cited_ids,
-        },
+        "label": label,
         "human_checked": human_checked,
     }
 
@@ -174,7 +196,11 @@ def split_by_idea(
     seed: int = DEFAULT_SEED,
     test_fraction: float = DEFAULT_TEST_FRACTION,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    if not 0 < test_fraction < 1:
+    if (
+        not math.isfinite(test_fraction)
+        or test_fraction <= 0
+        or test_fraction >= 1
+    ):
         raise ValueError("test_fraction must be greater than 0 and less than 1")
     idea_ids = sorted({example["idea_id"] for example in examples})
     if len(idea_ids) < 2:
@@ -214,8 +240,11 @@ def prepare_dataset(
     test_fraction: float = DEFAULT_TEST_FRACTION,
     minimum_train_examples: int = MINIMUM_TRAIN_EXAMPLES,
     minimum_human_checked_test_examples: int = MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES,
+    workspace_root: str | Path = PROJECT_ROOT,
 ) -> dict[str, Any]:
-    examples = load_examples(input_path)
+    input_file = _resolve_workspace_path(input_path, workspace_root, "input_path")
+    destination = _resolve_workspace_path(output_dir, workspace_root, "output_dir")
+    examples = load_examples(input_file)
     missing_dimensions = set(DIMENSIONS) - _dimension_coverage(examples)
     if missing_dimensions:
         raise ValueError(
@@ -244,7 +273,6 @@ def prepare_dataset(
             f"at least {minimum_human_checked_test_examples} are required"
         )
 
-    destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
     _write_jsonl(destination / "train.jsonl", train)
     _write_jsonl(destination / "test.jsonl", test)
@@ -268,6 +296,18 @@ def prepare_dataset(
         encoding="utf-8",
     )
     return manifest
+
+
+def _resolve_workspace_path(
+    path: str | Path,
+    workspace_root: str | Path,
+    path_name: str,
+) -> Path:
+    root = Path(workspace_root).resolve()
+    resolved = (root / Path(path)).resolve()
+    if not resolved.is_relative_to(root):
+        raise ValueError(f"{path_name} must resolve inside the workspace root")
+    return resolved
 
 
 def main() -> None:
