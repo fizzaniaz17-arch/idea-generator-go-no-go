@@ -5,6 +5,7 @@ from services.gateway.src.services.accounts import (
     authenticated_user_id,
     get_profile,
     login_account,
+    logout_account,
     register_account,
     update_profile,
 )
@@ -20,6 +21,11 @@ def register(payload: RegisterRequest):
 @router.post("/auth/login")
 def login(payload: LoginRequest):
     return login_account(payload.email, payload.password)
+
+
+@router.post("/auth/logout")
+def logout(authorization: str | None = Header(default=None)):
+    return logout_account(authorization)
 
 
 @router.get("/profile")

@@ -154,9 +154,14 @@ after(async () => {
 
 test("account, profile, empty history, and compare validation work in the browser", async (t) => {
   let savedProfile;
+  let logoutCount = 0;
   scenario = async ({ method, pathname, body }) => {
     if (method === "POST" && ["/auth/register", "/auth/login"].includes(pathname)) {
       return json(200, { token: "test-token", user_id: "user-1" });
+    }
+    if (method === "POST" && pathname === "/auth/logout") {
+      logoutCount += 1;
+      return json(200, { status: "signed_out" });
     }
     if (method === "GET" && pathname === "/profile") return json(200, profile);
     if (method === "PUT" && pathname === "/profile") {
@@ -198,6 +203,8 @@ test("account, profile, empty history, and compare validation work in the browse
   assert.match(await page.locator("#notice").getAttribute("class"), /error/);
 
   await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByText("Signed out.", { exact: true }).waitFor();
+  assert.equal(logoutCount, 1);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByText("Signed in as user-1.", { exact: true }).waitFor();
 });
@@ -217,6 +224,26 @@ test("API failures are rendered as visible error feedback", async (t) => {
   await page.getByLabel("Password").fill("password123");
   await page.getByRole("button", { name: "Create account" }).click();
   await page.getByText("Email is already registered.", { exact: true }).waitFor();
+  assert.match(await page.locator("#notice").getAttribute("class"), /error/);
+});
+
+test("failed logout keeps the local session and displays the server error", async (t) => {
+  scenario = async ({ method, pathname }) => {
+    if (method === "GET" && pathname === "/profile") return json(200, profile);
+    if (method === "GET" && pathname === "/ideas") return json(200, { ideas: [] });
+    if (method === "POST" && pathname === "/auth/logout") {
+      return json(503, { detail: "Session revocation is unavailable." });
+    }
+    return json(404, { detail: `Unexpected request ${method} ${pathname}` });
+  };
+
+  const { context, page } = await openPage({ authenticated: true });
+  t.after(() => context.close());
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByText("Session revocation is unavailable.", { exact: true }).waitFor();
+
+  assert.equal(await page.evaluate(() => localStorage.getItem("ideaToken")), "test-token");
   assert.match(await page.locator("#notice").getAttribute("class"), /error/);
 });
 

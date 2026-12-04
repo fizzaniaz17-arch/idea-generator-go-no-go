@@ -9,6 +9,7 @@ from services.common.storage import (
     create_user,
     load_profile,
     load_session_user,
+    revoke_session,
     store_profile,
 )
 
@@ -45,13 +46,26 @@ def update_profile(user_id, profile):
     return profile
 
 
-def authenticated_user_id(authorization):
+def _bearer_token(authorization):
     if not authorization:
         raise HTTPException(status_code=401, detail="Authorization required")
     scheme, separator, token = authorization.partition(" ")
     if not separator or scheme.lower() != "bearer" or not token.strip():
         raise HTTPException(status_code=401, detail="Invalid authorization header")
-    user_id = load_session_user(token.strip())
+    return token.strip()
+
+
+def authenticated_user_id(authorization):
+    token = _bearer_token(authorization)
+    user_id = load_session_user(token)
     if not user_id:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     return user_id
+
+
+def logout_account(authorization):
+    token = _bearer_token(authorization)
+    if not load_session_user(token):
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    revoke_session(token)
+    return {"status": "signed_out"}

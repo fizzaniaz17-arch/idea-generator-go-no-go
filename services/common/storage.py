@@ -163,6 +163,12 @@ def create_session(token, user_id):
         )
 
 
+def revoke_session(token):
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with get_connection() as db:
+        db.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash,))
+
+
 def load_session_user(token):
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     with get_connection() as db:
