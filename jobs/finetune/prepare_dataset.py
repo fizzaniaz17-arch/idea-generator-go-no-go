@@ -196,7 +196,11 @@ def split_by_idea(
     seed: int = DEFAULT_SEED,
     test_fraction: float = DEFAULT_TEST_FRACTION,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    if not 0 < test_fraction < 1:
+    if not math.isfinite(test_fraction):
+        raise ValueError("test_fraction must be greater than 0 and less than 1")
+    if test_fraction <= 0:
+        raise ValueError("test_fraction must be greater than 0 and less than 1")
+    if test_fraction >= 1:
         raise ValueError("test_fraction must be greater than 0 and less than 1")
     idea_ids = sorted({example["idea_id"] for example in examples})
     if len(idea_ids) < 2:
