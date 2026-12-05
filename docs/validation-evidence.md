@@ -22,7 +22,7 @@ replace CI or human review.
 | Main-repository test suite after PR #54 merge | 155 passed; one existing Starlette deprecation warning |
 | PR #40 and PR #54 | Both merged on 2026-12-05; test, Docker, and SonarCloud checks passed |
 | Platform branch `member2/platform-completion`, local test and lock validation | 182 Python tests passed, targeted Ruff passed, and the hash-locked dependency dry run passed |
-| PR #55, head `5c84a8a` | Test, all 10 Docker builds, and SonarCloud checks passed; PR is mergeable and awaiting review |
+| PR #55 | Test, all 10 Docker builds, and SonarCloud checks passed on the current head; PR is mergeable and awaiting review |
 
 ## Subsequent read-only status check
 
