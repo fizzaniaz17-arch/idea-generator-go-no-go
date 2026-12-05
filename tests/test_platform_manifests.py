@@ -73,13 +73,31 @@ def test_kubernetes_deploys_every_application_with_health_and_resources() -> Non
         deployment = deployments[name]
         pod_spec = deployment["spec"]["template"]["spec"]
         container = pod_spec["containers"][0]
-        assert container["image"].endswith(f"/{name}:latest")
+        assert container["image"].endswith(f"/{name}:v1.0.0")
+        assert pod_spec["automountServiceAccountToken"] is False
         assert pod_spec["securityContext"]["runAsNonRoot"] is True
         assert container["startupProbe"]["httpGet"]["path"] == "/health"
         assert container["livenessProbe"]["httpGet"]["path"] == "/health"
         assert container["readinessProbe"]["httpGet"]["path"] == "/ready"
         assert {"requests", "limits"} <= container["resources"].keys()
+        assert "ephemeral-storage" in container["resources"]["requests"]
+        assert "ephemeral-storage" in container["resources"]["limits"]
 
+
+def test_storage_workloads_disable_service_account_tokens_and_bound_ephemeral_storage() -> None:
+    resources = load_kubernetes_resources()
+    workloads = {
+        resource["metadata"]["name"]: resource
+        for resource in resources
+        if resource["kind"] in {"Deployment", "StatefulSet"}
+    }
+
+    for name in {"postgres", "redis"}:
+        pod_spec = workloads[name]["spec"]["template"]["spec"]
+        container = pod_spec["containers"][0]
+        assert pod_spec["automountServiceAccountToken"] is False
+        assert "ephemeral-storage" in container["resources"]["requests"]
+        assert "ephemeral-storage" in container["resources"]["limits"]
 
 def test_hpas_target_cpu_sized_deployments() -> None:
     resources = load_kubernetes_resources()
@@ -120,7 +138,8 @@ def test_network_policy_defaults_to_deny_and_limits_public_egress_to_tools() -> 
     assert deny["podSelector"] == {}
 
     same_namespace = policies["allow-same-namespace"]["spec"]
-    assert same_namespace["ingress"] and same_namespace["egress"]
+    assert same_namespace["ingress"]
+    assert same_namespace["egress"]
     dns_ports = {
         port["port"]
         for rule in policies["allow-dns"]["spec"]["egress"]

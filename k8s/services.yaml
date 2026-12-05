@@ -12,6 +12,7 @@ spec:
   template:
     metadata: { labels: { app: kb, app.kubernetes.io/part-of: idea-validator } }
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -20,7 +21,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: kb
-          image: idea-validator/kb:latest
+          image: idea-validator/kb:v1.0.0
           imagePullPolicy: IfNotPresent
           ports: [{ name: http, containerPort: 8000 }]
           envFrom: [{ configMapRef: { name: app-config } }]
@@ -40,8 +41,8 @@ spec:
             timeoutSeconds: 2
             failureThreshold: 3
           resources:
-            requests: { cpu: 100m, memory: 128Mi }
-            limits: { cpu: 500m, memory: 512Mi }
+            requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }
+            limits: { cpu: 500m, memory: 512Mi, ephemeral-storage: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -70,17 +71,18 @@ spec:
   template:
     metadata: { labels: { app: scorer, app.kubernetes.io/part-of: idea-validator } }
     spec:
+      automountServiceAccountToken: false
       securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: scorer
-          image: idea-validator/scorer:latest
+          image: idea-validator/scorer:v1.0.0
           imagePullPolicy: IfNotPresent
           ports: [{ name: http, containerPort: 8000 }]
           envFrom: [{ configMapRef: { name: app-config } }]
           startupProbe: { httpGet: { path: /health, port: http }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 30 }
           livenessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10, timeoutSeconds: 2, failureThreshold: 3 }
           readinessProbe: { httpGet: { path: /ready, port: http }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3 }
-          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          resources: { requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }, limits: { cpu: 500m, memory: 512Mi, ephemeral-storage: 512Mi } }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
   minReadySeconds: 5
 ---
@@ -106,17 +108,18 @@ spec:
   template:
     metadata: { labels: { app: verdict, app.kubernetes.io/part-of: idea-validator } }
     spec:
+      automountServiceAccountToken: false
       securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: verdict
-          image: idea-validator/verdict:latest
+          image: idea-validator/verdict:v1.0.0
           imagePullPolicy: IfNotPresent
           ports: [{ name: http, containerPort: 8000 }]
           envFrom: [{ configMapRef: { name: app-config } }]
           startupProbe: { httpGet: { path: /health, port: http }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 30 }
           livenessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10, timeoutSeconds: 2, failureThreshold: 3 }
           readinessProbe: { httpGet: { path: /ready, port: http }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3 }
-          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          resources: { requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }, limits: { cpu: 500m, memory: 512Mi, ephemeral-storage: 512Mi } }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
   minReadySeconds: 5
 ---
@@ -142,17 +145,18 @@ spec:
   template:
     metadata: { labels: { app: critic, app.kubernetes.io/part-of: idea-validator } }
     spec:
+      automountServiceAccountToken: false
       securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: critic
-          image: idea-validator/critic:latest
+          image: idea-validator/critic:v1.0.0
           imagePullPolicy: IfNotPresent
           ports: [{ name: http, containerPort: 8000 }]
           envFrom: [{ configMapRef: { name: app-config } }]
           startupProbe: { httpGet: { path: /health, port: http }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 30 }
           livenessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10, timeoutSeconds: 2, failureThreshold: 3 }
           readinessProbe: { httpGet: { path: /ready, port: http }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3 }
-          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          resources: { requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }, limits: { cpu: 500m, memory: 512Mi, ephemeral-storage: 512Mi } }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
   minReadySeconds: 5
 ---
@@ -178,10 +182,11 @@ spec:
   template:
     metadata: { labels: { app: agentops, app.kubernetes.io/part-of: idea-validator } }
     spec:
+      automountServiceAccountToken: false
       securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: agentops
-          image: idea-validator/agentops:latest
+          image: idea-validator/agentops:v1.0.0
           imagePullPolicy: IfNotPresent
           ports: [{ name: http, containerPort: 8000 }]
           envFrom: [{ configMapRef: { name: app-config } }]
@@ -199,7 +204,7 @@ spec:
           startupProbe: { httpGet: { path: /health, port: http }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 30 }
           livenessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10, timeoutSeconds: 2, failureThreshold: 3 }
           readinessProbe: { httpGet: { path: /ready, port: http }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3 }
-          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          resources: { requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }, limits: { cpu: 500m, memory: 512Mi, ephemeral-storage: 512Mi } }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
       volumes:
         - name: agentops-data
@@ -229,17 +234,18 @@ spec:
   template:
     metadata: { labels: { app: ideation, app.kubernetes.io/part-of: idea-validator } }
     spec:
+      automountServiceAccountToken: false
       securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: ideation
-          image: idea-validator/ideation:latest
+          image: idea-validator/ideation:v1.0.0
           imagePullPolicy: IfNotPresent
           ports: [{ name: http, containerPort: 8000 }]
           envFrom: [{ configMapRef: { name: app-config } }]
           startupProbe: { httpGet: { path: /health, port: http }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 30 }
           livenessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10, timeoutSeconds: 2, failureThreshold: 3 }
           readinessProbe: { httpGet: { path: /ready, port: http }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3 }
-          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          resources: { requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }, limits: { cpu: 500m, memory: 512Mi, ephemeral-storage: 512Mi } }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
   minReadySeconds: 5
 ---
@@ -265,17 +271,18 @@ spec:
   template:
     metadata: { labels: { app: niche, app.kubernetes.io/part-of: idea-validator } }
     spec:
+      automountServiceAccountToken: false
       securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: niche
-          image: idea-validator/niche:latest
+          image: idea-validator/niche:v1.0.0
           imagePullPolicy: IfNotPresent
           ports: [{ name: http, containerPort: 8000 }]
           envFrom: [{ configMapRef: { name: app-config } }]
           startupProbe: { httpGet: { path: /health, port: http }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 30 }
           livenessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10, timeoutSeconds: 2, failureThreshold: 3 }
           readinessProbe: { httpGet: { path: /ready, port: http }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3 }
-          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          resources: { requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }, limits: { cpu: 500m, memory: 512Mi, ephemeral-storage: 512Mi } }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
   minReadySeconds: 5
 ---
@@ -301,17 +308,18 @@ spec:
   template:
     metadata: { labels: { app: orchestrator, app.kubernetes.io/part-of: idea-validator } }
     spec:
+      automountServiceAccountToken: false
       securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: orchestrator
-          image: idea-validator/orchestrator:latest
+          image: idea-validator/orchestrator:v1.0.0
           imagePullPolicy: IfNotPresent
           ports: [{ name: http, containerPort: 8000 }]
           envFrom: [{ configMapRef: { name: app-config } }]
           startupProbe: { httpGet: { path: /health, port: http }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 30 }
           livenessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10, timeoutSeconds: 2, failureThreshold: 3 }
           readinessProbe: { httpGet: { path: /ready, port: http }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3 }
-          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          resources: { requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }, limits: { cpu: 500m, memory: 512Mi, ephemeral-storage: 512Mi } }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
   minReadySeconds: 5
 ---
@@ -337,10 +345,11 @@ spec:
   template:
     metadata: { labels: { app: tools, app.kubernetes.io/part-of: idea-validator } }
     spec:
+      automountServiceAccountToken: false
       securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: tools
-          image: idea-validator/tools:latest
+          image: idea-validator/tools:v1.0.0
           imagePullPolicy: IfNotPresent
           ports: [{ name: http, containerPort: 8000 }]
           envFrom: [{ configMapRef: { name: app-config } }]
@@ -354,7 +363,7 @@ spec:
           startupProbe: { httpGet: { path: /health, port: http }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 30 }
           livenessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10, timeoutSeconds: 2, failureThreshold: 3 }
           readinessProbe: { httpGet: { path: /ready, port: http }, periodSeconds: 5, timeoutSeconds: 2, failureThreshold: 3 }
-          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          resources: { requests: { cpu: 100m, memory: 128Mi, ephemeral-storage: 64Mi }, limits: { cpu: 500m, memory: 512Mi, ephemeral-storage: 512Mi } }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
   minReadySeconds: 5
 ---

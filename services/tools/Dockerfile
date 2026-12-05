@@ -1,7 +1,7 @@
 FROM python:3.12-slim AS build
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+COPY requirements.lock .
+RUN pip install --no-cache-dir --prefix=/install --only-binary=:all: --require-hashes -r requirements.lock
 
 FROM python:3.12-slim
 RUN useradd --uid 10001 --create-home app

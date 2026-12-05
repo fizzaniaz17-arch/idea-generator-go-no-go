@@ -87,7 +87,12 @@ def replay_run(run_id: str = Path(min_length=1, max_length=128)) -> dict[str, An
     }
 
 
-@app.put("/runs/{run_id}/budget")
+@app.put(
+    "/runs/{run_id}/budget",
+    responses={
+        409: {"description": "Budget cannot be reduced below spent and reserved costs."}
+    },
+)
 def configure_budget(
     payload: BudgetInput,
     run_id: str = Path(min_length=1, max_length=128),
@@ -98,7 +103,10 @@ def configure_budget(
         raise HTTPException(status_code=409, detail=str(error)) from error
 
 
-@app.get("/runs/{run_id}/budget")
+@app.get(
+    "/runs/{run_id}/budget",
+    responses={404: {"description": "No budget is configured for this run."}},
+)
 def read_budget(run_id: str = Path(min_length=1, max_length=128)) -> dict[str, Any]:
     try:
         return store.get_budget(run_id)
@@ -106,7 +114,13 @@ def read_budget(run_id: str = Path(min_length=1, max_length=128)) -> dict[str, A
         raise HTTPException(status_code=404, detail=str(error)) from error
 
 
-@app.post("/runs/{run_id}/budget/reservations")
+@app.post(
+    "/runs/{run_id}/budget/reservations",
+    responses={
+        402: {"description": "The run budget would be exceeded."},
+        404: {"description": "No budget is configured for this run."},
+    },
+)
 def reserve_budget(
     payload: ReservationInput,
     run_id: str = Path(min_length=1, max_length=128),
@@ -119,7 +133,13 @@ def reserve_budget(
         raise HTTPException(status_code=402, detail=str(error)) from error
 
 
-@app.post("/runs/{run_id}/budget/reservations/{reservation_id}/settle")
+@app.post(
+    "/runs/{run_id}/budget/reservations/{reservation_id}/settle",
+    responses={
+        404: {"description": "The budget reservation was not found."},
+        409: {"description": "The budget reservation is already finalized."},
+    },
+)
 def settle_budget_reservation(
     payload: SettlementInput,
     run_id: str = Path(min_length=1, max_length=128),
@@ -137,7 +157,13 @@ def settle_budget_reservation(
         raise HTTPException(status_code=409, detail=str(error)) from error
 
 
-@app.post("/runs/{run_id}/budget/reservations/{reservation_id}/release")
+@app.post(
+    "/runs/{run_id}/budget/reservations/{reservation_id}/release",
+    responses={
+        404: {"description": "The budget reservation was not found."},
+        409: {"description": "The budget reservation is already finalized."},
+    },
+)
 def release_budget_reservation(
     run_id: str = Path(min_length=1, max_length=128),
     reservation_id: str = Path(min_length=1, max_length=64),
@@ -228,15 +254,14 @@ def drift_report(
             "mean_delta": round(mean_delta, 4),
             "drift_detected": dimension_drift,
         }
-    status = (
-        "drift_detected"
-        if detected
-        else "stable"
-        if sufficient_dimensions == len(SCORE_DIMENSIONS)
-        else "partial"
-        if sufficient_dimensions
-        else "insufficient_data"
-    )
+    if detected:
+        status = "drift_detected"
+    elif sufficient_dimensions == len(SCORE_DIMENSIONS):
+        status = "stable"
+    elif sufficient_dimensions:
+        status = "partial"
+    else:
+        status = "insufficient_data"
     return {
         "status": status,
         "window_size": window_size,
@@ -250,7 +275,10 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/ready")
+@app.get(
+    "/ready",
+    responses={503: {"description": "Trace storage is unavailable."}},
+)
 def ready() -> dict[str, str]:
     try:
         store.trace_count()

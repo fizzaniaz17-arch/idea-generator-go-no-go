@@ -9,6 +9,9 @@ from typing import Any
 
 from services.common import storage
 
+_BEGIN_IMMEDIATE_SQL = "BEGIN IMMEDIATE"
+_SELECT_RUN_BUDGET_SQL = "SELECT * FROM agentops_run_budgets WHERE run_id = ?"
+
 
 class BudgetNotConfigured(LookupError):
     pass
@@ -119,7 +122,7 @@ def get_traces(run_id: str | None = None) -> list[dict[str, Any]]:
 
 def set_budget(run_id: str, budget_usd: float) -> dict[str, Any]:
     with _connection() as db:
-        db.execute("BEGIN IMMEDIATE")
+        db.execute(_BEGIN_IMMEDIATE_SQL)
         existing = db.execute(
             "SELECT spent_usd, reserved_usd FROM agentops_run_budgets WHERE run_id = ?",
             (run_id,),
@@ -135,7 +138,7 @@ def set_budget(run_id: str, budget_usd: float) -> dict[str, Any]:
             (run_id, budget_usd),
         )
         row = db.execute(
-            "SELECT * FROM agentops_run_budgets WHERE run_id = ?",
+            _SELECT_RUN_BUDGET_SQL,
             (run_id,),
         ).fetchone()
         return _budget_summary(row)
@@ -144,7 +147,7 @@ def set_budget(run_id: str, budget_usd: float) -> dict[str, Any]:
 def get_budget(run_id: str) -> dict[str, Any]:
     with _connection() as db:
         row = db.execute(
-            "SELECT * FROM agentops_run_budgets WHERE run_id = ?",
+            _SELECT_RUN_BUDGET_SQL,
             (run_id,),
         ).fetchone()
     if row is None:
@@ -154,9 +157,9 @@ def get_budget(run_id: str) -> dict[str, Any]:
 
 def reserve_budget(run_id: str, estimated_cost_usd: float) -> dict[str, Any]:
     with _connection() as db:
-        db.execute("BEGIN IMMEDIATE")
+        db.execute(_BEGIN_IMMEDIATE_SQL)
         row = db.execute(
-            "SELECT * FROM agentops_run_budgets WHERE run_id = ?",
+            _SELECT_RUN_BUDGET_SQL,
             (run_id,),
         ).fetchone()
         if row is None:
@@ -182,10 +185,7 @@ def reserve_budget(run_id: str, estimated_cost_usd: float) -> dict[str, Any]:
             """,
             (estimated_cost_usd, run_id),
         )
-        updated = db.execute(
-            "SELECT * FROM agentops_run_budgets WHERE run_id = ?",
-            (run_id,),
-        ).fetchone()
+        updated = db.execute(_SELECT_RUN_BUDGET_SQL, (run_id,)).fetchone()
         return {"reservation_id": reservation_id, **_budget_summary(updated)}
 
 
@@ -195,7 +195,7 @@ def settle_reservation(
     actual_cost_usd: float,
 ) -> dict[str, Any]:
     with _connection() as db:
-        db.execute("BEGIN IMMEDIATE")
+        db.execute(_BEGIN_IMMEDIATE_SQL)
         reservation = _get_reservation(db, run_id, reservation_id)
         if reservation is None:
             raise ReservationNotFound("Budget reservation was not found")
@@ -219,10 +219,7 @@ def settle_reservation(
             """,
             (actual_cost_usd, reservation_id),
         )
-        budget = db.execute(
-            "SELECT * FROM agentops_run_budgets WHERE run_id = ?",
-            (run_id,),
-        ).fetchone()
+        budget = db.execute(_SELECT_RUN_BUDGET_SQL, (run_id,)).fetchone()
         return {
             "reservation_id": reservation_id,
             "status": "settled",
@@ -232,7 +229,7 @@ def settle_reservation(
 
 def release_reservation(run_id: str, reservation_id: str) -> dict[str, Any]:
     with _connection() as db:
-        db.execute("BEGIN IMMEDIATE")
+        db.execute(_BEGIN_IMMEDIATE_SQL)
         reservation = _get_reservation(db, run_id, reservation_id)
         if reservation is None:
             raise ReservationNotFound("Budget reservation was not found")
@@ -255,10 +252,7 @@ def release_reservation(run_id: str, reservation_id: str) -> dict[str, Any]:
             """,
             (reservation_id,),
         )
-        budget = db.execute(
-            "SELECT * FROM agentops_run_budgets WHERE run_id = ?",
-            (run_id,),
-        ).fetchone()
+        budget = db.execute(_SELECT_RUN_BUDGET_SQL, (run_id,)).fetchone()
         return {
             "reservation_id": reservation_id,
             "status": "released",
@@ -282,12 +276,13 @@ def _get_reservation(
 
 
 def _budget_summary(row: sqlite3.Row) -> dict[str, Any]:
-    remaining = row["budget_usd"] - row["spent_usd"] - row["reserved_usd"]
+    values = dict(row)
+    remaining = values["budget_usd"] - values["spent_usd"] - values["reserved_usd"]
     return {
-        "run_id": row["run_id"],
-        "budget_usd": row["budget_usd"],
-        "spent_usd": row["spent_usd"],
-        "reserved_usd": row["reserved_usd"],
+        "run_id": values["run_id"],
+        "budget_usd": values["budget_usd"],
+        "spent_usd": values["spent_usd"],
+        "reserved_usd": values["reserved_usd"],
         "remaining_usd": max(0.0, remaining),
         "over_budget": remaining < -1e-12,
     }
