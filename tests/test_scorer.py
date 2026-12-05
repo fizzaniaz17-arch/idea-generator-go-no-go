@@ -167,6 +167,46 @@ def test_score_all_returns_six_typed_dimension_results_in_parallel():
     assert all(item["model"] == scorer.MODEL_NAME for item in result["scores"])
 
 
+def test_score_all_isolates_failed_dimension_with_explicit_neutral_fallback(
+    monkeypatch,
+):
+    def fail_dimension(_payload):
+        raise ValueError("private scorer detail")
+
+    monkeypatch.setitem(scorer.SCORERS, "competition", fail_dimension)
+    with TestClient(scorer.app) as client:
+        response = client.post(
+            "/score-all",
+            json={"idea": {}, "evidence": _evidence(2), "profile": {}},
+        )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert [item["dimension"] for item in result["scores"]] == list(scorer.DIMENSIONS)
+    assert all(
+        item["model"] == scorer.MODEL_NAME
+        for item in result["scores"]
+        if item["dimension"] != "competition"
+    )
+    fallback = next(
+        item for item in result["scores"] if item["dimension"] == "competition"
+    )
+    assert fallback["score"] == 2.5
+    assert fallback["confidence"] == 0.0
+    assert fallback["evidence_ids"] == []
+    assert fallback["model"] == f"{scorer.MODEL_NAME}:fallback"
+    assert "neutral fallback" in fallback["reason"]
+    assert result["failures"] == [
+        {
+            "dimension": "competition",
+            "error_type": "ValueError",
+            "fallback": "neutral",
+            "message": "Scoring failed; a low-confidence neutral fallback was returned.",
+        }
+    ]
+    assert "private scorer detail" not in response.text
+
+
 def test_score_endpoint_validates_dimension_and_exposes_health():
     with TestClient(scorer.app) as client:
         valid = client.post(
