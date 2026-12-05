@@ -1,13 +1,14 @@
 # Controlled Tool Layer
 
 M5 is the only Member 2 service that makes outbound HTTP requests. Its `POST /fetch`
-endpoint accepts a source (`hackernews` or `github`), an approved resource name and
-its parameters. Destinations are built from fixed source-specific endpoint templates;
+endpoint accepts a source (`hackernews`, `github` or `producthunt`), an approved
+resource name and its parameters. Destinations are built from fixed source-specific endpoint templates;
 callers cannot select a host or arbitrary API path. It then enforces robots.txt
 policy, per-host request spacing, response timeout and size limits, and a short
-in-memory cache. Redirects are not followed. Fetched text is screened for common
-model-directed instruction patterns; downstream agents must still treat all fetched
-content as untrusted data.
+in-memory cache. Redirects are not followed. Fetched text is screened for common model-directed
+instruction patterns. JSON responses are parsed and cleaned field-by-field so
+screening does not break their structure; downstream agents must still treat all
+fetched content as untrusted data.
 
 Example request:
 
@@ -28,6 +29,25 @@ Hacker News item:
   "parameters": {"id": "123"}
 }
 ```
+
+Product Hunt posts are queried through its official GraphQL endpoint. Configure
+the API bearer token in `PRODUCTHUNT_ACCESS_TOKEN`; credentials are never accepted
+as request parameters or returned in fetch results. Each request fetches at most
+100 newest posts and may include the opaque `after` cursor returned by GraphQL.
+The Product Hunt API is for non-commercial use unless Product Hunt grants other
+permission; include Product Hunt attribution in project materials using this data.
+
+```json
+{
+  "source": "producthunt",
+  "resource": "posts",
+  "parameters": {"first": "20"}
+}
+```
+
+The upstream Product Hunt API returns an explicit service error when the token is
+not configured. Product Hunt requests use the same robots.txt, request-spacing,
+response-size, cache, redirect, and content-sanitization policies as other sources.
 
 The source/resource list is intentionally narrow. Add an operation only after
 confirming its official API, terms and rate limits, then cover it with focused
