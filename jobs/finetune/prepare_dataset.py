@@ -3,7 +3,9 @@ import json
 import math
 import random
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field, TypeAdapter, ValidationError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DIMENSIONS = (
@@ -19,14 +21,20 @@ DEFAULT_SEED = 42
 MINIMUM_TRAIN_EXAMPLES = 300
 MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES = 60
 TEST_FRACTION_ERROR = "test_fraction must be greater than 0 and less than 1"
+_TEST_FRACTION_ADAPTER = TypeAdapter(
+    Annotated[float, Field(gt=0, lt=1, allow_inf_nan=False)]
+)
 
 
 def _fail(line_number: int, message: str) -> ValueError:
     return ValueError(f"Invalid scoring example on line {line_number}: {message}")
 
 
-def _is_valid_test_fraction(value: float) -> bool:
-    return math.isfinite(value) and 0 < value < 1
+def _validate_test_fraction(value: float) -> None:
+    try:
+        _TEST_FRACTION_ADAPTER.validate_python(value, strict=True)
+    except ValidationError as error:
+        raise ValueError(TEST_FRACTION_ERROR) from error
 
 
 def _required_text(
@@ -201,8 +209,7 @@ def split_by_idea(
     seed: int = DEFAULT_SEED,
     test_fraction: float = DEFAULT_TEST_FRACTION,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    if not _is_valid_test_fraction(test_fraction):
-        raise ValueError(TEST_FRACTION_ERROR)
+    _validate_test_fraction(test_fraction)
     idea_ids = sorted({example["idea_id"] for example in examples})
     if len(idea_ids) < 2:
         raise ValueError("at least two distinct idea_id values are required for a split")
