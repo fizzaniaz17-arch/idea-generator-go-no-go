@@ -158,6 +158,7 @@ class ScoutResult:
     cards: tuple[IdeaCard, ...]
     failures: tuple[ScoutFailure, ...]
     next_cursor: str | None = None
+    has_more: bool = False
 
 
 class _VisibleTextParser(HTMLParser):
@@ -225,8 +226,10 @@ class HackerNewsScout:
     def __init__(self, tool_client: ToolClient):
         self._tool_client = tool_client
 
-    def collect(self, limit: int = 20) -> ScoutResult:
+    def collect(self, limit: int = 20, offset: int = 0) -> ScoutResult:
         _validate_limit(limit)
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError("offset must be a non-negative integer")
         failures: list[ScoutFailure] = []
         cards: list[IdeaCard] = []
         try:
@@ -244,7 +247,9 @@ class HackerNewsScout:
                 failures=(ScoutFailure("topstories", str(error)),),
             )
 
-        story_ids_to_fetch = list(dict.fromkeys(story_ids))[:limit]
+        unique_story_ids = list(dict.fromkeys(story_ids))
+        story_ids_to_fetch = unique_story_ids[offset : offset + limit]
+        has_more = offset + len(story_ids_to_fetch) < len(unique_story_ids)
         for story_id in story_ids_to_fetch:
             resource = f"item:{story_id}"
             try:
@@ -264,7 +269,12 @@ class HackerNewsScout:
             except ValueError as error:
                 failures.append(ScoutFailure(resource, str(error)))
 
-        return ScoutResult("hackernews", tuple(cards), tuple(failures))
+        return ScoutResult(
+            "hackernews",
+            tuple(cards),
+            tuple(failures),
+            has_more=has_more,
+        )
 
     @staticmethod
     def _card_from_item(item: object, fetched_at: str) -> IdeaCard | None:
@@ -313,16 +323,18 @@ class GitHubScout:
     def __init__(self, tool_client: ToolClient):
         self._tool_client = tool_client
 
-    def collect(self, query: str, limit: int = 20) -> ScoutResult:
+    def collect(self, query: str, limit: int = 20, page: int = 1) -> ScoutResult:
         _validate_limit(limit)
         if not query.strip():
             raise ValueError("GitHub repository search query must not be empty")
+        if isinstance(page, bool) or not isinstance(page, int) or page < 1:
+            raise ValueError("page must be a positive integer")
 
         try:
             response = self._tool_client.fetch(
                 "github",
                 "search_repositories",
-                {"q": query, "per_page": str(limit)},
+                {"q": query, "per_page": str(limit), "page": str(page)},
             )
             payload = _decode_json(response, "search_repositories")
         except ScoutClientError as error:
@@ -349,7 +361,12 @@ class GitHubScout:
                 cards.append(card)
             except (ScoutClientError, ValueError) as error:
                 failures.append(ScoutFailure(f"repository:{index}", str(error)))
-        return ScoutResult("github", tuple(cards), tuple(failures))
+        return ScoutResult(
+            "github",
+            tuple(cards),
+            tuple(failures),
+            has_more=len(payload["items"]) >= limit,
+        )
 
     @staticmethod
     def _card_from_repository(repository: object, fetched_at: str) -> IdeaCard:

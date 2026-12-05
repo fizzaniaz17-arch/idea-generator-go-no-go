@@ -128,6 +128,79 @@ class HNFailureToolClient(StubToolClient):
         return super().fetch(source, resource, parameters)
 
 
+class BalancedToolClient:
+    def __init__(self, card_count=2, fail_producthunt_after=None):
+        self.card_count = card_count
+        self.fail_producthunt_after = fail_producthunt_after
+        self.calls = []
+
+    def fetch(self, source, resource, parameters=None):
+        parameters = parameters or {}
+        self.calls.append((source, resource, parameters))
+        if source == "producthunt":
+            cursor = parameters.get("after")
+            if (
+                self.fail_producthunt_after is not None
+                and cursor == self.fail_producthunt_after
+            ):
+                raise ScoutClientError("simulated Product Hunt rate limit")
+            start = int(cursor.split("-")[-1]) if cursor else 0
+            limit = int(parameters["first"])
+            end = min(start + limit, self.card_count)
+            next_cursor = f"cursor-{end}" if end < self.card_count else None
+            payload = {
+                "data": {
+                    "posts": {
+                        "edges": [
+                            {
+                                "node": {
+                                    "id": f"ph-{index}",
+                                    "name": f"Product Hunt idea {index}",
+                                    "tagline": "A useful launched product",
+                                    "description": "More product context.",
+                                    "url": f"https://www.producthunt.com/products/ph-{index}",
+                                    "createdAt": "2026-12-01T00:00:00Z",
+                                    "votesCount": 12,
+                                }
+                            }
+                            for index in range(start + 1, end + 1)
+                        ],
+                        "pageInfo": {
+                            "hasNextPage": next_cursor is not None,
+                            "endCursor": next_cursor,
+                        },
+                    }
+                }
+            }
+        elif source == "hackernews" and resource == "topstories":
+            payload = list(range(101, 101 + self.card_count))
+        elif source == "hackernews":
+            story_id = int(parameters["id"])
+            payload = {
+                "id": story_id,
+                "type": "story",
+                "title": f"Hacker News idea {story_id}",
+                "url": f"https://example.org/hn-project/{story_id}",
+            }
+        else:
+            page = int(parameters["page"])
+            limit = int(parameters["per_page"])
+            start = (page - 1) * limit
+            end = min(start + limit, self.card_count)
+            payload = {
+                "items": [
+                    {
+                        "full_name": f"team/project-{index}",
+                        "name": f"Project {index}",
+                        "description": "A public open-source product.",
+                        "html_url": f"https://github.com/team/project-{index}",
+                    }
+                    for index in range(start + 1, end + 1)
+                ]
+            }
+        return StubResponse(source, payload)
+
+
 def test_collect_snapshot_requires_three_sources_and_writes_json_array(tmp_path):
     client = StubToolClient()
 
@@ -152,6 +225,69 @@ def test_collect_snapshot_requires_three_sources_and_writes_json_array(tmp_path)
     )
 
 
+def test_collect_snapshot_collects_balanced_source_quotas_first():
+    client = BalancedToolClient()
+
+    cards, warnings = collect_snapshot(client, target_cards=6)
+
+    assert {
+        source: sum(card.source == source for card in cards)
+        for source in ("producthunt", "hackernews", "github")
+    } == {
+        "producthunt": 2,
+        "hackernews": 2,
+        "github": 2,
+    }
+    assert warnings == []
+    assert (
+        "github",
+        "search_repositories",
+        {"q": "stars:>=1", "per_page": "100", "page": "1"},
+    ) in client.calls
+
+
+def test_collect_snapshot_paginates_source_quotas_and_resumes_without_refetching(
+    tmp_path,
+):
+    checkpoint = tmp_path / "snapshot.checkpoint.json"
+    first_client = BalancedToolClient(
+        card_count=101,
+        fail_producthunt_after="cursor-20",
+    )
+
+    with pytest.raises(SnapshotCollectionError, match="simulated Product Hunt rate limit"):
+        collect_snapshot(
+            first_client,
+            target_cards=303,
+            checkpoint_path=checkpoint,
+        )
+
+    saved = json.loads(checkpoint.read_text(encoding="utf-8"))
+    assert saved["hackernews_offset"] == 101
+    assert saved["github_page"] == 3
+    assert sum(card["source"] == "hackernews" for card in saved["cards"]) == 101
+    assert sum(card["source"] == "github" for card in saved["cards"]) == 101
+
+    resumed_client = BalancedToolClient(card_count=101)
+    cards, warnings = collect_snapshot(
+        resumed_client,
+        target_cards=303,
+        checkpoint_path=checkpoint,
+        resume=True,
+    )
+
+    assert {
+        source: sum(card.source == source for card in cards)
+        for source in ("producthunt", "hackernews", "github")
+    } == {
+        "producthunt": 101,
+        "hackernews": 101,
+        "github": 101,
+    }
+    assert warnings == []
+    assert {call[0] for call in resumed_client.calls} == {"producthunt"}
+
+
 def test_collect_snapshot_resumes_from_checkpoint_without_refetching_sources(tmp_path):
     checkpoint = tmp_path / "snapshot.checkpoint.json"
     first_client = ResumableToolClient(fail_on_cursor=True)
@@ -165,6 +301,8 @@ def test_collect_snapshot_resumes_from_checkpoint_without_refetching_sources(tmp
 
     saved = json.loads(checkpoint.read_text(encoding="utf-8"))
     assert saved["producthunt_cursor"] == "ph-cursor-1"
+    assert saved["hackernews_offset"] == 1
+    assert saved["github_page"] == 2
     assert set(saved["completed_stages"]) == {
         "producthunt_initial",
         "hackernews",
@@ -185,6 +323,11 @@ def test_collect_snapshot_resumes_from_checkpoint_without_refetching_sources(tmp
             checkpoint_path=checkpoint,
             resume=True,
         )
+
+    saved["version"] = 1
+    saved.pop("hackernews_offset")
+    saved.pop("github_page")
+    checkpoint.write_text(json.dumps(saved), encoding="utf-8")
 
     resumed_client = ResumableToolClient(fail_on_cursor=False)
     cards, warnings = collect_snapshot(

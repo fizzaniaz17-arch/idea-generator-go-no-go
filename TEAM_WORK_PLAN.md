@@ -69,7 +69,7 @@ This plan divides implementation work across two students while keeping one pers
 - [x] Enforce domain allow-list, rate limit, robots.txt, and caching.
 - [x] Add prompt-injection sanitization.
 - [x] Implement source failure and empty-result behavior.
-- [x] Add at least 1,500 snapshot cards from three sources (1,501 cards: 1,400 Product Hunt, 100 GitHub, 1 Hacker News).
+- [x] Add at least 1,500 snapshot cards from three sources (1,500 cards: 1,302 Product Hunt, 100 GitHub, 98 Hacker News).
 
 ### Milestone 2 — RAG and ideation
 
@@ -105,7 +105,7 @@ This plan divides implementation work across two students while keeping one pers
 
 ### Member 2 acceptance evidence
 
-- At least 1,500 cards from at least three sources (verified: 1,501 cards across Product Hunt, GitHub, and Hacker News).
+- At least 1,500 cards from at least three sources (verified: 1,500 cards across Product Hunt, GitHub, and Hacker News).
 - Retrieval test uses at least 20 written queries.
 - Fine-tuning evidence includes settings and a comparison table.
 - One Docker image exists per deployed module.
