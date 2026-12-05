@@ -10,7 +10,7 @@ An interactive multi-agent system that helps students discover suitable project 
 | Role | GitHub name |
 |---|---|
 | Member 1 — Repository owner | `fizzaniaz17-arch` |
-| Member 2 — Collaborator | _Add GitHub username_ |
+| Member 2 — Collaborator | _"Hamza5448"_ |
 
 Both members must write code, review the other member's pull requests, maintain the AI-usage log, and be able to explain every module.
 
