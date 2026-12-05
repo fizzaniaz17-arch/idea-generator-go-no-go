@@ -1,5 +1,7 @@
 name: pr-checks
 on: pull_request
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -15,11 +17,25 @@ jobs:
       - run: python -m pytest -q
   docker:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - gateway
+          - kb
+          - scorer
+          - verdict
+          - critic
+          - agentops
+          - ideation
+          - niche
+          - orchestrator
+          - tools
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t gateway:${{ github.sha }} -f services/gateway/Dockerfile .
+      - run: docker build -t idea-validator/${{ matrix.service }}:${{ github.sha }} -f services/${{ matrix.service }}/Dockerfile .
       - uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: gateway:${{ github.sha }}
+          image-ref: idea-validator/${{ matrix.service }}:${{ github.sha }}
           exit-code: "1"
           severity: "CRITICAL"

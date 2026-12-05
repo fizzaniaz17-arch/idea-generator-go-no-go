@@ -1,0 +1,79 @@
+# Validation evidence
+
+Captured 2026-12-05. These results describe local validation only; they do not
+replace CI or human review.
+
+## Passed
+
+| Check | Result |
+|---|---|
+| Collector worktree, branch `member2/third-source-snapshot`: `python -m pytest tests\test_snapshot_collection.py -q` | 4 passed |
+| Fine-tuning worktree, branch `member2/scorer-finetune`: `python -m pytest tests\test_finetune_dataset.py -q` | 12 passed |
+| Scorer worktree after restoring the explicit test-fraction range guard: `python -m pytest -q` and targeted Ruff | 136 passed; Ruff passed |
+| Platform worktree, branch `member2/platform`: `python -m pytest tests\test_agentops.py -q` | 9 passed |
+| Platform worktree, branch `member2/platform`: `python -m pytest tests\test_platform_manifests.py -q` | 5 passed |
+| Platform worktree, branch `member2/platform`: `python -m pytest tests\test_tool_fetcher.py tests\test_tool_api.py -q` and targeted Ruff | 23 passed; Ruff passed |
+| Platform worktree, branch `member2/platform`: `python scripts\smoke_test.py`, rerun after containerd recovery | 10 of 10 services passed |
+| Platform worktree, branch `member2/platform`: `python scripts\test_network_policy.py`, rerun after containerd recovery | Gateway HTTPS denied; tools HTTPS allowed |
+| Controlled failed gateway rollout followed by `kubectl rollout undo deployment/gateway -n idea-validator --to-revision=2` | Prior image `idea-validator/gateway:local-platform-20261204` restored; gateway rollout 2/2 Ready |
+| Cluster health at capture | `minikube status` reported host, kubelet, and API server Running; `/readyz` passed; `kubectl top nodes` returned CPU/memory data; gateway was 2/2 Ready |
+| HPA metrics after a targeted metrics-server restart | Metrics API briefly became available; node 1701m CPU / 2225Mi memory, gateway 13%/70%, scorer 5%/70%, verdict 4%/70% |
+| AgenticOps pod-replacement persistence | Built and deployed `idea-validator/agentops:member2-durable-20261205`; trace `member2-pvc-persistence-d5794a03f2ac4127883c77dd61b57b3b` replayed with the same `trace_id` after a rollout restart; `/ready` passed, the replacement pod was 1/1 Ready, and the 2 GiB `agentops-data` PVC remained Bound |
+| Main-repository test suite after PR #54 merge | 155 passed; one existing Starlette deprecation warning |
+| PR #40 and PR #54 | Both merged on 2026-12-05; test, Docker, and SonarCloud checks passed |
+
+## Subsequent read-only status check
+
+- A targeted metrics-server restart briefly restored the metrics API and HPA
+  samples, but the service later returned to 0/1 with repeated restarts and no
+  ready endpoints. Logs show `no metrics to serve` and probe timeouts; the
+  Kubernetes control plane also had recent readiness/liveness restarts. HPA
+  targets are currently unknown, so scale-out remains unverified.
+- A controlled AgenticOps rollout completed successfully. The replacement pod
+  was 1/1 Ready with no restarts, and the uniquely tagged trace replayed from
+  persistent storage. The previous pod had 8 historical restarts and probe
+  timeouts; their cause remains undiagnosed, so monitor the replacement before
+  running additional workloads.
+- A later cluster check could not reach Kubernetes: no kubectl context is set,
+  the default localhost:8080 endpoint refuses connections, and the
+  `idea-validator-local` Minikube profile reports a missing SSH key. Host free
+  memory was 0.65 GiB. Cluster health, metrics-server, and HPA status therefore
+  remain unverified; no restart or load test was attempted.
+- The canonical collector snapshot contains 1,500 unique cards: 1,302 Product
+  Hunt, 100 GitHub, and 98 Hacker News. The merged collector implements
+  per-source quotas, but this snapshot remains highly imbalanced. A fresh live
+  balanced collection has not been verified.
+
+## Still blocked or unverified
+
+- Load-induced HPA scale-out was not tested. Host free memory fluctuated from
+  about 0.43 to 0.80 GiB during checks, with 4 logical processors and 7.9 GiB
+  total RAM; the Minikube node reports about 3.8 GiB total memory. Avoid a
+  stress test here until substantially more host headroom is available.
+- All 20 written retrieval queries were run against the canonical real
+  snapshot and returned results. Snapshot schema validation passed, but the
+  queries' synthetic relevance IDs match 0/20 real cards; Recall@5 and MRR@5
+  are therefore 0.00 and not valid quality measures. The review CSV has 196
+  retrieved candidates and 20 manual-add rows, but all human relevance fields
+  remain blank; reviewed real-data judgments are still required.
+- The fine-tuning JSONL contains one row, but it fails schema validation at
+  `example_id`; there are zero valid human-checked examples, versus the target
+  of 300 training plus 60 human-reviewed test examples. No 1B–3B model training
+  or three-model comparison has been run. The host reports Intel HD 520 graphics
+  and no NVIDIA GPU; suitable training hardware is not available here.
+- Live balanced collection remains blocked in this environment: there is no
+  configured Product Hunt token, Kubernetes context, or local M5 endpoint.
+- PR #53, PR #40, and PR #54 are merged; their test, Docker, and SonarCloud
+  checks passed. The PR #40 test-fraction validation fix is included in main.
+- The deployed tools image had an older robots parser that incorrectly denied
+  Hacker News JSON paths. The current source and its regression test honor the
+  live `Allow: /*.json$` rule. The refreshed image now serves five sampled
+  Hacker News stories successfully. The replacement snapshot collection resumed
+  after Product Hunt throttling (HTTP 429 after 61 pages) and completed at 1,500
+  cards; it is now the canonical snapshot. Distribution is 1,302 Product Hunt,
+  100 GitHub, and 98 Hacker News.
+- Real workload AgenticOps telemetry remains unverified; the pod-replacement
+  check used one explicitly tagged validation trace. Unit tests cover storage,
+  replay, budget, metrics, and drift behavior.
+- Required UI/demo screenshots, signed contribution confirmation, and final
+  team review remain outstanding.

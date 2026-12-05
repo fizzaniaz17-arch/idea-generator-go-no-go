@@ -48,6 +48,75 @@ def test_fetch_uses_fixed_source_endpoint_templates():
     assert all(request_url.startswith("https://hacker-news.firebaseio.com/") for request_url in requested_urls)
 
 
+def test_producthunt_posts_use_fixed_graphql_endpoint_and_bearer_token():
+    requests = []
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            assert "authorization" not in request.headers
+            return httpx.Response(404)
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={"data": {"posts": {"edges": [], "pageInfo": {"hasNextPage": False}}}},
+        )
+
+    fetcher = make_fetcher(handler, producthunt_access_token="test-token")
+    result = fetcher.fetch(
+        "producthunt",
+        "posts",
+        {"first": "20", "after": "opaque-cursor"},
+    )
+
+    assert result.url == "https://api.producthunt.com/v2/api/graphql"
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.method == "POST"
+    assert request.url.host == "api.producthunt.com"
+    assert request.headers["authorization"] == "Bearer test-token"
+    assert request.headers["accept"] == "application/json"
+    assert json.loads(request.content)["variables"] == {
+        "first": 20,
+        "after": "opaque-cursor",
+    }
+
+
+def test_producthunt_requires_token_and_rejects_unbounded_parameters():
+    fetcher = make_fetcher(lambda request: httpx.Response(404))
+
+    with pytest.raises(FetchError, match="access token is not configured"):
+        fetcher.fetch("producthunt", "posts", {"first": "20"})
+
+    fetcher = make_fetcher(
+        lambda request: httpx.Response(404),
+        producthunt_access_token="test-token",
+    )
+    for parameters in (
+        {},
+        {"first": "101"},
+        {"first": "²"},
+        {"first": "20", "query": "https://example.com"},
+    ):
+        with pytest.raises(FetchError, match="page size|cursor"):
+            fetcher.fetch("producthunt", "posts", parameters)
+
+
+def test_producthunt_rate_limit_preserves_reset_delay():
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(429, headers={"X-Rate-Limit-Reset": "120"})
+
+    fetcher = make_fetcher(handler, producthunt_access_token="test-token")
+
+    with pytest.raises(FetchError) as error:
+        fetcher.fetch("producthunt", "posts", {"first": "20"})
+
+    assert error.value.status_code == 429
+    assert error.value.detail == "Upstream rate limit exceeded"
+    assert error.value.headers == {"Retry-After": "120"}
+
+
 def test_query_values_cannot_change_the_fixed_source_host():
     requested_hosts = []
 
@@ -81,6 +150,30 @@ def test_fetch_respects_robots_txt():
 
     with pytest.raises(FetchError, match="disallowed by robots.txt"):
         fetch_github_search(fetcher)
+
+
+def test_hackernews_robots_allow_rules_override_broad_disallow():
+    requested_urls = []
+
+    def handler(request):
+        requested_urls.append(str(request.url))
+        if request.url.path == "/robots.txt":
+            return httpx.Response(
+                200,
+                text=(
+                    "User-agent: *\n"
+                    "Allow: /*.json$\n"
+                    "Allow: /*.json?*$\n"
+                    "Disallow: /\n"
+                ),
+            )
+        return httpx.Response(200, json=[123])
+
+    fetcher = make_fetcher(handler)
+    result = fetcher.fetch("hackernews", "topstories")
+
+    assert result.url == "https://hacker-news.firebaseio.com/v0/topstories.json"
+    assert requested_urls[-1] == result.url
 
 
 def test_fetch_fails_closed_when_robots_policy_cannot_be_checked():
