@@ -18,10 +18,15 @@ DEFAULT_TEST_FRACTION = 0.2
 DEFAULT_SEED = 42
 MINIMUM_TRAIN_EXAMPLES = 300
 MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES = 60
+TEST_FRACTION_ERROR = "test_fraction must be greater than 0 and less than 1"
 
 
 def _fail(line_number: int, message: str) -> ValueError:
     return ValueError(f"Invalid scoring example on line {line_number}: {message}")
+
+
+def _is_valid_test_fraction(value: float) -> bool:
+    return math.isfinite(value) and 0 < value < 1
 
 
 def _required_text(
@@ -196,12 +201,8 @@ def split_by_idea(
     seed: int = DEFAULT_SEED,
     test_fraction: float = DEFAULT_TEST_FRACTION,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    if not math.isfinite(test_fraction):
-        raise ValueError("test_fraction must be greater than 0 and less than 1")
-    if test_fraction <= 0:
-        raise ValueError("test_fraction must be greater than 0 and less than 1")
-    if test_fraction >= 1:
-        raise ValueError("test_fraction must be greater than 0 and less than 1")
+    if not _is_valid_test_fraction(test_fraction):
+        raise ValueError(TEST_FRACTION_ERROR)
     idea_ids = sorted({example["idea_id"] for example in examples})
     if len(idea_ids) < 2:
         raise ValueError("at least two distinct idea_id values are required for a split")
