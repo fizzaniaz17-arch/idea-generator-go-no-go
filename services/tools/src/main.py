@@ -1,3 +1,4 @@
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -7,7 +8,9 @@ from pydantic import BaseModel, Field
 
 from services.tools.src.fetcher import FetchError, FetchResult, ToolFetcher
 
-fetcher = ToolFetcher()
+fetcher = ToolFetcher(
+    producthunt_access_token=os.getenv("PRODUCTHUNT_ACCESS_TOKEN"),
+)
 
 
 @asynccontextmanager
@@ -22,7 +25,7 @@ app = FastAPI(title="Controlled Tool Layer", lifespan=lifespan)
 
 
 class FetchRequest(BaseModel):
-    source: Literal["hackernews", "github"]
+    source: Literal["hackernews", "github", "producthunt"]
     resource: Literal[
         "topstories",
         "newstories",
@@ -31,6 +34,7 @@ class FetchRequest(BaseModel):
         "jobstories",
         "item",
         "search_repositories",
+        "posts",
     ]
     parameters: dict[str, str] = Field(default_factory=dict)
 
@@ -50,7 +54,11 @@ def fetch(payload: FetchRequest) -> FetchResult:
     try:
         return fetcher.fetch(payload.source, payload.resource, payload.parameters)
     except FetchError as error:
-        raise HTTPException(status_code=error.status_code, detail=error.detail) from error
+        raise HTTPException(
+            status_code=error.status_code,
+            detail=error.detail,
+            headers=error.headers or None,
+        ) from error
 
 
 @app.get("/health")

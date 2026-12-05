@@ -6,5 +6,6 @@ __pycache__/
 *.pyc
 *.db
 .env
+eval/cards.snapshot.checkpoint.json
 dist/
 build/
