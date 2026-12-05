@@ -220,6 +220,20 @@ test("API failures are rendered as visible error feedback", async (t) => {
   assert.match(await page.locator("#notice").getAttribute("class"), /error/);
 });
 
+test("home layout remains usable on a narrow screen", async (t) => {
+  const { context, page } = await openPage();
+  t.after(() => context.close());
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  const widths = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    content: document.documentElement.scrollWidth,
+  }));
+  assert.ok(widths.content <= widths.viewport, "page should not scroll horizontally");
+  await page.getByRole("button", { name: "Discover ideas" }).waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Validate idea" }).waitFor({ state: "visible" });
+});
+
 test("Discover, verdict challenge, what-if, history, and comparison work in the browser", async (t) => {
   const ideas = [
     { id: "idea-1", title: "Study planner", version: 2 },
