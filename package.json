@@ -1,0 +1,12 @@
+{
+  "name": "idea-generator-go-no-go-ui-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "npm run test:ui",
+    "test:ui": "node --test tests/ui/run_stream.test.mjs tests/ui/browser_ui.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}
