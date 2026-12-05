@@ -119,8 +119,82 @@ Open `http://127.0.0.1:8000`.
 ```powershell
 Copy-Item .env.example .env
 # Edit .env and set a local-only POSTGRES_PASSWORD.
+# Optionally set PRODUCTHUNT_ACCESS_TOKEN to enable Product Hunt requests.
 docker compose up --build
 ```
+
+Compose builds and runs all ten HTTP application modules plus PostgreSQL and
+Redis. Application ports are bound to localhost; PostgreSQL and Redis data use
+named volumes. The KB, niche, and ideation services read `eval/cards.snapshot.json`
+from the local `eval/` folder. Their `/ready` checks remain unsuccessful until
+that snapshot is available.
+
+## Kubernetes platform
+
+The manifests in `k8s/` deploy the ten application modules, PostgreSQL, Redis,
+CPU-based HPAs, and default-deny network policies. They use non-root application
+containers, resource requests/limits, startup/liveness/readiness probes, a
+persistent PostgreSQL claim, and a persistent AgenticOps data claim. A cluster
+with a default StorageClass is needed for those claims; an HPA-capable
+`metrics-server` and a NetworkPolicy-enforcing CNI are needed for scaling and
+the allow/deny test.
+
+Run the shell commands below from Git Bash, WSL, or a Linux shell. Use a
+long, random alphanumeric database password so it can also be used safely in
+the database connection URL.
+
+Before deploying, create the namespace and credentials (use a private password
+and do not commit it):
+
+```powershell
+kubectl apply -f k8s/namespace.yaml
+kubectl create secret generic database-credentials -n idea-validator `
+  --from-literal=password='<replace-with-a-strong-password>'
+```
+
+To enable Product Hunt collection in Kubernetes, optionally add the token as a
+cluster secret:
+
+```powershell
+kubectl create secret generic producthunt-credentials -n idea-validator `
+  --from-literal=access-token='<local-token>'
+```
+
+Set `IMAGE_PREFIX` in Jenkins to the registry/repository prefix that the
+deployment can pull from, for example `ghcr.io/<owner>/idea-validator`. Ensure
+the Jenkins agent is authenticated to push and the cluster can pull those
+images. Build and push images with:
+
+```powershell
+sh scripts/build_images.sh <tag>
+sh scripts/push_images.sh <tag> <image-prefix>
+```
+
+Then deploy and verify the rollouts:
+
+```powershell
+sh scripts/deploy_k8s.sh <tag> <image-prefix>
+python scripts/smoke_test.py
+python scripts/test_network_policy.py
+```
+
+The deploy script applies storage/configuration and all workloads, waits for
+rollouts, and automatically attempts to undo application deployments if an
+update fails. To manually restore the previous deployment revisions:
+
+```powershell
+sh scripts/rollback_k8s.sh
+```
+
+Only the `tools` pod is allowed outbound public HTTPS; DNS and in-namespace
+traffic are permitted. The NetworkPolicy test expects `gateway` to be blocked
+and `tools` to connect to `api.github.com:443`. The gateway Service is
+ClusterIP. Configure an Ingress resource with an installed ingress controller,
+or run `kubectl port-forward service/gateway 8000:80 -n idea-validator`. For a live cluster,
+adjust the ingress-controller namespace selector in
+`k8s/network-policy.yaml` if it is not `ingress-nginx`. Kubernetes images
+include the snapshot present in `eval/` when they are built, so rebuild after
+updating the snapshot.
 
 ## Tests
 
