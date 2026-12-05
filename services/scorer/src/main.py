@@ -1,3 +1,4 @@
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated, Literal
 
@@ -22,6 +23,7 @@ DIMENSIONS: tuple[Dimension, ...] = (
 )
 MODEL_NAME = "heuristic-scorer@v1"
 RUBRIC_VERSION = 3
+logger = logging.getLogger(__name__)
 
 
 class RubricInput(BaseModel):
@@ -154,10 +156,18 @@ ScoreResult = Annotated[
 ]
 
 
+class ScoringFailure(BaseModel):
+    dimension: Dimension
+    error_type: str
+    fallback: Literal["neutral"] = "neutral"
+    message: str = "Scoring failed; a low-confidence neutral fallback was returned."
+
+
 class ScoreBatch(BaseModel):
     scores: list[ScoreResult]
     parallel: bool = True
     model: str = MODEL_NAME
+    failures: list[ScoringFailure] = Field(default_factory=list)
 
 
 app = FastAPI(title="Scoring Model")
@@ -425,6 +435,84 @@ def score_dimension(
     )
 
 
+def _fallback_score(dimension: Dimension, payload: ScoringContext) -> ScoreResult:
+    idea = payload.idea
+    profile = payload.profile
+    card_ids = {
+        item.card_id or item.evidence_id.split("#", maxsplit=1)[0]
+        for item in payload.evidence
+    }
+    platforms = {
+        item.source.casefold()
+        for item in payload.evidence
+        if item.source.casefold() != "unknown"
+    }
+    differentiators = idea.differentiators
+    differentiator_count = (
+        len({item.casefold().strip() for item in differentiators if item.strip()})
+        if differentiators is not None
+        else None
+    )
+    available_hours = None
+    if (
+        profile.hours_per_week is not None
+        and profile.weeks_available is not None
+        and profile.team_size is not None
+    ):
+        available_hours = (
+            profile.hours_per_week * profile.weeks_available * profile.team_size
+        )
+    capacity_ratio = (
+        available_hours / idea.estimated_hours
+        if available_hours is not None and idea.estimated_hours
+        else None
+    )
+    fallback_features = {
+        "demand_pain": DemandPainFeatures(
+            independent_card_count=len(card_ids),
+            platform_count=len(platforms),
+            evidence_count=len(payload.evidence),
+        ),
+        "competition": CompetitionFeatures(
+            direct_competitor_count=idea.direct_competitor_count,
+            underserved_segment=idea.underserved_segment,
+            market_saturated=idea.market_saturated,
+        ),
+        "differentiation": DifferentiationFeatures(
+            differentiator_count=differentiator_count,
+            has_target_segment=bool(idea.target_segment and idea.target_segment.strip()),
+            unaddressed_gap=idea.unaddressed_gap,
+        ),
+        "feasibility": FeasibilityFeatures(
+            available_hours=available_hours,
+            estimated_hours=payload.idea.estimated_hours,
+            capacity_ratio=capacity_ratio,
+        ),
+        "risk": RiskFeatures(
+            risk_blocker=idea.risk_blocker,
+            risk_flag_count=len(idea.risk_flags) if idea.risk_flags is not None else None,
+            mitigation_count=len(idea.mitigations) if idea.mitigations is not None else None,
+        ),
+        "learning": LearningFeatures(
+            target_skill_count=(
+                len(idea.skills_to_learn) if idea.skills_to_learn is not None else None
+            ),
+            matched_priority_count=None,
+            priority_coverage=None,
+        ),
+    }[dimension]
+    return SCORE_MODELS[dimension](
+        dimension=dimension,
+        score=2.5,
+        confidence=0.0,
+        evidence_ids=[],
+        features=fallback_features,
+        reason="Scoring failed; a low-confidence neutral fallback was returned.",
+        rubric_version=f"{dimension}@v{RUBRIC_VERSION}",
+        model=f"{MODEL_NAME}:fallback",
+    )
+
+
 @app.post("/score", response_model=ScoreResult)
 def score(payload: ScoreInput) -> ScoreResult:
     return score_dimension(
@@ -437,12 +525,26 @@ def score(payload: ScoreInput) -> ScoreResult:
 @app.post("/score-all", response_model=ScoreBatch)
 def score_all(payload: ScoringContext) -> ScoreBatch:
     with ThreadPoolExecutor(max_workers=len(DIMENSIONS)) as executor:
-        futures = [
-            executor.submit(score_dimension, payload, dimension)
+        futures = {
+            dimension: executor.submit(score_dimension, payload, dimension)
             for dimension in DIMENSIONS
-        ]
-        results = [future.result() for future in futures]
-    return ScoreBatch(scores=results)
+        }
+        results = []
+        failures = []
+        for dimension, future in futures.items():
+            try:
+                results.append(future.result())
+            except (ArithmeticError, TypeError, ValueError) as exc:
+                logger.error(
+                    "Scoring dimension %s failed with %s; returning a neutral fallback.",
+                    dimension,
+                    type(exc).__name__,
+                )
+                results.append(_fallback_score(dimension, payload))
+                failures.append(
+                    ScoringFailure(dimension=dimension, error_type=type(exc).__name__)
+                )
+    return ScoreBatch(scores=results, failures=failures)
 
 
 @app.get("/health")
