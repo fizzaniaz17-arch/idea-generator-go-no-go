@@ -5,32 +5,89 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Idea Generator | Go / No-Go</title>
   <style>
-    :root{font-family:Inter,"Segoe UI",Arial,sans-serif;color:#142136;background:#f3f6fb;font-synthesis:none}
-    *{box-sizing:border-box}body{margin:0}.topbar{background:#15243b;color:white;padding:16px 24px;display:flex;justify-content:space-between;align-items:center;gap:20px}
-    .topbar h1{font-size:19px;margin:0}.topbar small{color:#b9c9dd}.api-config{display:flex;gap:8px;align-items:center;max-width:500px;width:55%}
-    .api-config input{background:#263b58;color:white;border:1px solid #536985}.shell{max-width:1280px;margin:24px auto;padding:0 20px}
-    .columns{display:grid;grid-template-columns:340px minmax(0,1fr);gap:20px;align-items:start}.panel,.result{background:white;border:1px solid #e1e8f0;border-radius:12px;padding:18px;margin-bottom:16px;box-shadow:0 3px 12px #1a2e4b0d}
-    h2{font-size:18px;margin:0 0 14px}h3{font-size:16px;margin:0 0 12px}.muted{color:#63728a;font-size:13px;line-height:1.5}.field{margin:10px 0}.field label{display:block;font-size:13px;font-weight:650;margin-bottom:5px}
-    input,select,textarea,button{font:inherit;width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;background:white;color:#142136}
-    textarea{min-height:90px;resize:vertical}button{background:#2456d6;border-color:#2456d6;color:white;font-weight:650;cursor:pointer;margin-top:8px}
-    button.secondary{background:#fff;color:#2456d6}button.danger{background:#a82b3a;border-color:#a82b3a}button:disabled{opacity:.55;cursor:not-allowed}
-    .button-row{display:flex;gap:8px}.button-row button{flex:1}.status{margin:0 0 16px;padding:12px 14px;border-radius:8px;background:#e8f0ff;color:#1b3d82}
-    .status.error{background:#fff0f0;color:#922d31}.status.success{background:#e8f8ee;color:#176a3a}.hidden{display:none!important}
-    .badge{display:inline-block;padding:5px 9px;border-radius:999px;background:#edf1f7;font-size:12px;font-weight:700}
+    :root {
+      color-scheme: light;
+      font-family: Inter, "Segoe UI", Arial, sans-serif;
+      color: #17283f;
+      background: #f3f7fb;
+      font-synthesis: none;
+      --ink: #17283f;
+      --muted: #64758b;
+      --brand: #3158d5;
+      --brand-dark: #2444ae;
+      --teal: #0e887f;
+      --line: #e1e9f2;
+      --surface: #fff;
+      --canvas: #f3f7fb;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:radial-gradient(ellipse at 82% 10%,#e0f3f0 0,transparent 28%),var(--canvas);color:var(--ink)}
+    .topbar{background:#14263f;color:white;padding:15px max(24px,calc((100vw - 1320px)/2));display:flex;justify-content:space-between;align-items:center;gap:24px;box-shadow:0 4px 18px #12233d20}
+    .brand{display:flex;align-items:center;gap:11px;min-width:max-content}
+    .brand-mark{display:grid;place-items:center;width:37px;height:37px;border-radius:12px;background:linear-gradient(145deg,#53d4bd,#2d95a6);color:#082e3d;font-size:18px;font-weight:900}
+    .topbar h1{font-size:18px;letter-spacing:-.3px;margin:0}.topbar small{display:block;color:#bbcadb;font-size:12px;font-weight:500;margin-top:2px}
+    .api-config{display:flex;gap:9px;align-items:center;max-width:510px;width:52%}.api-config label{color:#d2deeb;font-size:12px;font-weight:650}
+    .api-config input{background:#213954;color:white;border-color:#48627d}.api-config button{width:auto;min-width:76px;margin:0}
+    .shell{max-width:1320px;margin:30px auto;padding:0 24px 40px}
+    .hero{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:32px;padding:30px 34px;margin-bottom:22px;border-radius:22px;background:linear-gradient(118deg,#172e4a 0%,#1d4560 66%,#167a78 120%);color:white;box-shadow:0 14px 34px #1c3c5930}
+    .hero:after{content:"";position:absolute;width:270px;height:270px;right:9%;top:-180px;border:1px solid #ffffff20;border-radius:50%;box-shadow:0 0 0 32px #ffffff08,0 0 0 65px #ffffff06;pointer-events:none}
+    .hero-copy{max-width:650px;position:relative;z-index:1}.eyebrow{display:inline-block;margin-bottom:10px;color:#8ce3d0;font-size:11px;font-weight:800;letter-spacing:1.15px;text-transform:uppercase}
+    .hero h2{font-size:clamp(25px,3vw,36px);line-height:1.13;letter-spacing:-1px;margin:0 0 10px}.hero p{max-width:590px;margin:0;color:#d3e2ef;font-size:14px;line-height:1.65}
+    .hero-steps{position:relative;z-index:1;display:grid;gap:9px;min-width:220px}.hero-step{display:flex;align-items:center;gap:10px;padding:10px 13px;border:1px solid #ffffff25;border-radius:12px;background:#ffffff0d;color:#eef8fc;font-size:13px;font-weight:650}
+    .step-number{display:grid;place-items:center;width:25px;height:25px;border-radius:8px;background:#5bd2bb;color:#103d4a;font-size:12px;font-weight:850}
+    .columns{display:grid;grid-template-columns:330px minmax(0,1fr);gap:22px;align-items:start}
+    .panel,.result{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:21px;margin-bottom:17px;box-shadow:0 5px 18px #2039550b}
+    .panel h2{font-size:18px;letter-spacing:-.25px;margin:0 0 5px}.panel h3{font-size:16px;margin:0 0 12px}
+    .panel-intro{margin:0 0 16px;color:var(--muted);font-size:12px;line-height:1.55}
+    .muted{color:var(--muted);font-size:13px;line-height:1.55}.field{margin:12px 0}.field label{display:block;font-size:12px;font-weight:700;margin-bottom:6px;color:#304258}
+    input,select,textarea,button{font:inherit;width:100%;padding:11px 12px;border:1px solid #ced9e5;border-radius:9px;background:white;color:var(--ink);transition:border-color .16s ease,box-shadow .16s ease,background .16s ease}
+    input::placeholder,textarea::placeholder{color:#8998aa}
+    input:focus,select:focus,textarea:focus{outline:none;border-color:#5074e2;box-shadow:0 0 0 3px #3158d51c}
+    textarea{min-height:100px;resize:vertical}
+    button{background:var(--brand);border-color:var(--brand);color:white;font-weight:700;cursor:pointer;margin-top:8px;box-shadow:0 2px 5px #2548b51c}
+    button:hover:not(:disabled){background:var(--brand-dark);border-color:var(--brand-dark);transform:translateY(-1px)}
+    button:focus-visible,a:focus-visible{outline:3px solid #17a69a;outline-offset:2px}
+    button.secondary{background:#fff;color:var(--brand);border-color:#cdd8f6;box-shadow:none}
+    button.secondary:hover:not(:disabled){background:#f2f5ff;border-color:#aabcf3}
+    button.danger{background:#a82b3a;border-color:#a82b3a}
+    button:disabled{opacity:.55;cursor:not-allowed}
+    .button-row{display:flex;gap:9px}.button-row button{flex:1}
+    .status{margin:0 0 19px;padding:13px 16px;border:1px solid #d5e1fa;border-left:4px solid var(--brand);border-radius:11px;background:#edf3ff;color:#26457f;font-size:13px;font-weight:600}
+    .status.error{background:#fff1f0;border-color:#f5d6d3;border-left-color:#c74747;color:#922d31}
+    .status.success{background:#e9f8f1;border-color:#d0eddf;border-left-color:#18865e;color:#176a3a}
+    .hidden{display:none!important}
+    .badge{display:inline-block;padding:6px 10px;border-radius:999px;background:#edf1f7;font-size:11px;font-weight:800;letter-spacing:.25px}
     .badge.go{background:#d9f5e4;color:#126a3b}.badge.pivot{background:#fff1cc;color:#765100}.badge.no-go{background:#ffe0e0;color:#8a2028}.badge.insufficient{background:#e8eaf0;color:#4c5667}
-    .score-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.score{padding:10px;border:1px solid #e1e8f0;border-radius:8px}.score strong{display:block;font-size:12px}.score span{font-size:19px;font-weight:750}
-    .gate-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:12px 0}.gate{padding:8px;background:#f6f8fb;border-radius:7px;font-size:13px}.pass{color:#176a3a}.fail{color:#a3222c}
-    .evidence{border-left:3px solid #9bb9ef;padding:8px 10px;margin:8px 0;background:#f8faff;font-size:13px}.evidence a{color:#2456d6}.evidence small{display:block;color:#63728a;margin-top:4px}
-    .trace{max-height:230px;overflow:auto;background:#111c2c;color:#c7f5df;border-radius:8px;padding:10px;font:12px/1.5 Consolas,monospace;white-space:pre-wrap}
-    .idea-card{border:1px solid #e1e8f0;border-radius:10px;padding:15px;margin-top:12px}.idea-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
-    .inline{display:grid;grid-template-columns:1fr 1fr;gap:8px}.note{font-size:12px;color:#735315;background:#fff8df;border-radius:7px;padding:9px}
-    @media(max-width:850px){.columns{grid-template-columns:1fr}.api-config{width:60%}}
-    @media(max-width:560px){.topbar{display:block}.api-config{width:100%;margin-top:12px}.score-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    .score-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+    .score{padding:12px;border:1px solid var(--line);border-radius:10px;background:linear-gradient(145deg,#fff,#f8fafd)}
+    .score strong{display:block;font-size:11px;text-transform:capitalize;color:#52647a}.score span{font-size:20px;font-weight:800;color:#243f80}
+    .gate-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:13px 0}
+    .gate{padding:9px 10px;background:#f5f8fb;border:1px solid #edf1f5;border-radius:8px;font-size:12px;font-weight:650}
+    .pass{color:#176a3a}.fail{color:#a3222c}
+    .evidence{border-left:3px solid #63bcae;padding:10px 12px;margin:9px 0;background:#f3faf9;border-radius:0 8px 8px 0;font-size:13px}
+    .evidence a{color:#2456d6;font-weight:650}.evidence small{display:block;color:var(--muted);margin-top:5px}
+    .trace{max-height:250px;overflow:auto;background:#14243a;color:#c9f3e5;border:1px solid #263e58;border-radius:10px;padding:13px;font:12px/1.6 Consolas,monospace;white-space:pre-wrap}
+    .idea-card{border:1px solid var(--line);border-radius:13px;padding:17px;margin-top:14px;background:#fff}
+    .idea-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .inline{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .note{font-size:12px;color:#735315;background:#fff8df;border:1px solid #f5e8b8;border-radius:9px;padding:11px}
+    table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
+    td{padding:10px;border-bottom:1px solid var(--line)}tr:nth-child(even){background:#f6f8fb}td:first-child{text-transform:capitalize;font-weight:650}
+    #history .muted{padding:9px 0;border-bottom:1px solid #edf1f5}
+    #history button{width:auto;margin:0 0 0 8px;padding:5px 9px;font-size:11px;vertical-align:middle}
+    @media(max-width:900px){.columns{grid-template-columns:1fr}.hero{align-items:flex-start}.hero-steps{min-width:190px}.api-config{width:58%}}
+    @media(max-width:620px){
+      .topbar{display:block;padding:14px 18px}.api-config{width:100%;max-width:none;margin-top:13px;flex-wrap:wrap}
+      .api-config label{width:100%}.api-config input{min-width:0;flex:1}.shell{margin:19px auto;padding:0 15px 28px}
+      .hero{display:block;padding:24px 21px;border-radius:17px}.hero-steps{grid-template-columns:1fr;margin-top:19px}
+      .panel{padding:17px;border-radius:14px}.inline{gap:7px}.score-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    }
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
   </style>
 </head>
 <body>
   <header class="topbar">
-    <div><h1>Idea Generator <small>Go / No-Go</small></h1></div>
+    <div class="brand"><span class="brand-mark" aria-hidden="true">i</span><h1>Idea Generator <small>Go / No-Go decision workspace</small></h1></div>
     <div class="api-config">
       <label for="apiBase">API address</label>
       <input id="apiBase" aria-label="API address" type="url">
@@ -38,11 +95,24 @@
     </div>
   </header>
   <main class="shell">
+    <section class="hero" aria-labelledby="welcomeTitle">
+      <div class="hero-copy">
+        <span class="eyebrow">Make your next project count</span>
+        <h2 id="welcomeTitle">From a spark of an idea to a clearer next step.</h2>
+        <p>Explore opportunities, check your idea against evidence, and see where to improve. When the evidence is not strong enough, the app says so.</p>
+      </div>
+      <div class="hero-steps" aria-label="How it works">
+        <div class="hero-step"><span class="step-number">1</span>Set your goals</div>
+        <div class="hero-step"><span class="step-number">2</span>Discover or validate</div>
+        <div class="hero-step"><span class="step-number">3</span>Review the evidence</div>
+      </div>
+    </section>
     <output id="notice" class="status" aria-live="polite">Sign in to save your profile and run idea workflows.</output>
     <div class="columns">
       <aside>
         <section class="panel">
           <h2>Account</h2>
+          <p class="panel-intro">Sign in to keep your profile, ideas, and comparisons together.</p>
           <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="username"></div>
           <div class="field"><label for="password">Password</label><input id="password" type="password" minlength="8" autocomplete="current-password"></div>
           <div class="button-row"><button id="register" type="button">Create account</button><button id="login" class="secondary" type="button">Sign in</button></div>
@@ -50,6 +120,7 @@
         </section>
         <section class="panel">
           <h2>Student profile</h2>
+          <p class="panel-intro">A few details help tailor ideas to your time, team, and goals.</p>
           <div class="field"><label for="skills">Skills (comma separated)</label><input id="skills" placeholder="Python, React"></div>
           <div class="inline">
             <div class="field"><label for="hours">Hours / week</label><input id="hours" type="number" min="1" max="168" value="10"></div>
@@ -65,6 +136,7 @@
         </section>
         <section class="panel">
           <h2>Idea history</h2>
+          <p class="panel-intro">Revisit saved ideas, compare scores, and inspect earlier versions.</p>
           <button id="refreshHistory" class="secondary" type="button">Refresh</button>
           <div class="inline">
             <div class="field"><label for="compareFirst">First idea</label><select id="compareFirst"></select></div>
@@ -76,8 +148,9 @@
         </section>
       </aside>
       <section>
-        <section class="panel">
+        <section class="panel" id="discoverPanel">
           <h2>Discover ideas</h2>
+          <p class="panel-intro">Start with a topic—or let your profile interests guide the search.</p>
           <div class="field"><label for="niche">Niche (optional)</label><input id="niche" placeholder="Education"></div>
           <div class="inline">
             <div class="field"><label for="discoverBudget">Budget (USD)</label><input id="discoverBudget" type="number" min="0" max="5" step="0.05" value="1"></div>
@@ -86,8 +159,9 @@
           <button id="discover" type="button">Discover ideas</button>
           <div id="discoverResults"></div>
         </section>
-        <section class="panel">
+        <section class="panel" id="validatePanel">
           <h2>Validate an idea</h2>
+          <p class="panel-intro">Describe the problem and your approach. Results include score dimensions, evidence, and clear reasons for any abstention.</p>
           <div class="field"><label for="ideaTitle">Idea title</label><input id="ideaTitle" minlength="3" maxlength="160" value="Study planning tool"></div>
           <div class="field"><label for="ideaDescription">Description</label><textarea id="ideaDescription" minlength="10" maxlength="5000">A tool that helps student teams coordinate study plans.</textarea></div>
           <div class="inline">
@@ -103,6 +177,7 @@
         </section>
         <section class="panel">
           <h2>Agent activity and trace</h2>
+          <p class="panel-intro">Follow the steps behind each run. Trace entries help explain how a result was reached.</p>
           <div id="trace" class="trace" aria-live="polite">No run yet.</div>
         </section>
       </section>
@@ -462,7 +537,11 @@ import { readRunEvents } from "/run-stream.mjs";
   $("compare").addEventListener("click", () => withErrors(compare));
   if (state.token) {
     $("logout").classList.remove("hidden");
-    withErrors(async () => { await loadProfile(); await refreshHistory(); });
+    withErrors(async () => {
+      await loadProfile();
+      await refreshHistory();
+      show("Welcome back. Your profile and ideas are ready.", "success");
+    });
   }
 })();
 </script>

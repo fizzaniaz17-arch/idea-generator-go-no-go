@@ -21,8 +21,19 @@ replace CI or human review.
 | AgenticOps pod-replacement persistence | Built and deployed `idea-validator/agentops:member2-durable-20261205`; trace `member2-pvc-persistence-d5794a03f2ac4127883c77dd61b57b3b` replayed with the same `trace_id` after a rollout restart; `/ready` passed, the replacement pod was 1/1 Ready, and the 2 GiB `agentops-data` PVC remained Bound |
 | Main-repository test suite after PR #54 merge | 155 passed; one existing Starlette deprecation warning |
 | PR #40 and PR #54 | Both merged on 2026-12-05; test, Docker, and SonarCloud checks passed |
-| Platform branch `member2/platform-completion`, local test and lock validation | 182 Python tests passed, targeted Ruff passed, and the hash-locked dependency dry run passed |
-| PR #55 | Test, all 10 Docker builds, and SonarCloud checks passed on the current head; PR is mergeable and awaiting review |
+| Platform branch `member2/platform-completion`, local test and lock validation | 183 Python tests passed, targeted Ruff passed, and the hash-locked dependency dry run passed |
+| PR #55 | Merged after test, all 10 Docker builds, and SonarCloud checks passed |
+
+## Local UI demo
+
+- Refreshed the gateway with a responsive navy/teal/blue visual theme, clearer
+  section guidance, visible keyboard focus, and a welcome state for restored
+  sessions. Captured `idea-generator-home.png` and
+  `idea-generator-validation.png` from the local gateway using synthetic demo
+  input. The validation run returned
+  `INSUFFICIENT EVIDENCE` because its sample fixtures are excluded from scoring
+  and no verified sources were available. These images document the UI flow;
+  they are not evidence of a successful real-data evaluation or team review.
 
 ## Subsequent read-only status check
 
@@ -65,10 +76,9 @@ replace CI or human review.
   and no NVIDIA GPU; suitable training hardware is not available here.
 - Live balanced collection remains blocked in this environment: there is no
   configured Product Hunt token, Kubernetes context, or local M5 endpoint.
-- PR #53, PR #40, and PR #54 are merged; their test, Docker, and SonarCloud
-  checks passed. The PR #40 test-fraction validation fix is included in main.
-  PR #55 is open, mergeable, and has passing test, Docker, and SonarCloud checks;
-  team review and merge are still pending.
+- PR #53, PR #40, PR #54, and PR #55 are merged; their test, Docker, and
+  SonarCloud checks passed. The PR #40 test-fraction validation fix is included
+  in main.
 - The deployed tools image had an older robots parser that incorrectly denied
   Hacker News JSON paths. The current source and its regression test honor the
   live `Allow: /*.json$` rule. The refreshed image now serves five sampled
@@ -79,5 +89,6 @@ replace CI or human review.
 - Real workload AgenticOps telemetry remains unverified; the pod-replacement
   check used one explicitly tagged validation trace. Unit tests cover storage,
   replay, budget, metrics, and drift behavior.
-- Required UI/demo screenshots, signed contribution confirmation, and final
+- The local UI home and insufficient-evidence screenshots are captured, but the
+  full submission demo evidence, signed contribution confirmation, and final
   team review remain outstanding.
