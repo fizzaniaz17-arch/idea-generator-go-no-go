@@ -272,7 +272,7 @@ def collect_snapshot(
 
 def write_snapshot(cards: list[IdeaCard], output_path: Path) -> int:
     serialized_cards = [card.model_dump(mode="json") for card in cards]
-    return len(ingest_cards(serialized_cards, output=output_path))
+    return len(ingest_cards(serialized_cards, output_path=output_path))
 
 
 def main() -> int:
