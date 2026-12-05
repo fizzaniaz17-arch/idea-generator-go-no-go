@@ -2,6 +2,13 @@
 
 This plan divides implementation work across two students while keeping one person aware of the complete system.
 
+## Current status (2026-12-04)
+
+- Member 1 PRs [#32](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/32), [#43](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/43), [#46](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/46), [#47](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/47), and [#49](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/49) are merged to `main`.
+- Member 1 validation passes: Python tests (136 passed), UI tests (8 passed), Ruff, and `docker compose --env-file .env.example config`. The Docker Desktop Linux daemon is unavailable, so no services have been started together.
+- The Member 1 feature backlog below is implemented and tested. The UI displays trace progress and cost fields, but actual token/page/cost measurement remains a Member 2 dependency ([issue #27](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/27)).
+- Remaining joint/M2 dependencies: confirm the upstream evidence/service contracts ([issue #25](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/25)); package ideation for Compose; and complete live integration and submission evidence ([issues #26](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/26) and [#31](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/31)). Member 2's retrieval, niche, ideation, and scorer PRs #34, #36, #38, and #40 remain open.
+
 ## Ownership summary
 
 | Area | Member 1 | Member 2 | Shared verification |
@@ -23,53 +30,53 @@ This plan divides implementation work across two students while keeping one pers
 
 ### Milestone 1 — Gateway and profile
 
-- [ ] Create M1 routes for register and login.
-- [ ] Add runtime API configuration.
-- [ ] Add input validation and rate limiting.
-- [ ] Create profile read and update routes.
-- [ ] Add profile persistence and migration support.
-- [ ] Add UI for login and profile.
-- [ ] Create gateway component tests.
+- [x] Create M1 routes for register and login.
+- [x] Add runtime API configuration.
+- [x] Add input validation and rate limiting.
+- [x] Create profile read and update routes.
+- [x] Add profile persistence and migration support.
+- [x] Add UI for login and profile.
+- [x] Create gateway component tests.
 
 ### Milestone 2 — Orchestration and verdict
 
-- [ ] Create Discover and Validate state machines.
-- [ ] Add run status and SSE/WebSocket events.
-- [ ] Add approval and answer endpoints.
-- [ ] Implement profile weights and thresholds.
-- [ ] Implement all hard gates.
-- [ ] Implement confidence and stable/borderline checks.
-- [ ] Implement what-if and version creation.
-- [ ] Add unit tests for thresholds, every gate, and the worked example.
+- [x] Create Discover and Validate state machines.
+- [x] Add run status and SSE/WebSocket events.
+- [x] Add approval and answer endpoints.
+- [x] Implement profile weights and thresholds.
+- [x] Implement all hard gates.
+- [x] Implement confidence and stable/borderline checks.
+- [x] Implement what-if and version creation.
+- [x] Add unit tests for thresholds, every gate, deterministic output, and the worked example.
 
 ### Milestone 3 — User capabilities
 
-- [ ] Show verdict card and evidence links.
-- [ ] Implement challenge UI and claim review.
-- [ ] Add idea history and version comparison.
-- [ ] Implement insufficient-evidence view.
-- [ ] Add live cost and agent progress.
-- [ ] Add API and UI integration tests.
+- [x] Show verdict card and evidence links.
+- [x] Implement challenge UI and claim review.
+- [x] Add idea history and version comparison.
+- [x] Implement insufficient-evidence view.
+- [x] Add live agent progress and trace-cost display; actual measured usage remains a Member 2 dependency (#27).
+- [x] Add API and UI integration tests.
 
 ### Member 1 acceptance evidence
 
-- One profile changes an idea verdict or feasibility result.
-- Invalid authentication and invalid payloads are rejected.
-- Verdict is identical for identical input.
-- Every hard gate has a focused test.
-- What-if produces a traceable version 2.
+- [x] One profile changes an idea verdict or feasibility result.
+- [x] Invalid authentication and invalid payloads are rejected.
+- [x] Verdict is identical for identical input.
+- [x] Every hard gate has a focused test.
+- [x] What-if produces a traceable version 2.
 
 ## Member 2 task backlog
 
 ### Milestone 1 — Tool layer and ingestion
 
-- [ ] Add Hacker News connector.
-- [ ] Add GitHub connector.
-- [ ] Add a third approved source connector.
-- [ ] Enforce domain allow-list, rate limit, robots.txt, and caching.
-- [ ] Add prompt-injection sanitization.
-- [ ] Implement source failure and empty-result behavior.
-- [ ] Add at least 1,500 snapshot cards from three sources.
+- [x] Add Hacker News connector.
+- [x] Add GitHub connector.
+- [x] Add a third approved source connector.
+- [x] Enforce domain allow-list, rate limit, robots.txt, and caching.
+- [x] Add prompt-injection sanitization.
+- [x] Implement source failure and empty-result behavior.
+- [x] Add at least 1,500 snapshot cards from three sources (1,500 cards: 1,302 Product Hunt, 100 GitHub, 98 Hacker News).
 
 ### Milestone 2 — RAG and ideation
 
@@ -105,7 +112,7 @@ This plan divides implementation work across two students while keeping one pers
 
 ### Member 2 acceptance evidence
 
-- At least 1,500 cards from at least three sources.
+- At least 1,500 cards from at least three sources (verified: 1,500 cards across Product Hunt, GitHub, and Hacker News).
 - Retrieval test uses at least 20 written queries.
 - Fine-tuning evidence includes settings and a comparison table.
 - One Docker image exists per deployed module.

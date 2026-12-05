@@ -31,6 +31,15 @@ def test_worked_example_is_go_with_expected_score():
     assert result["sensitivity"]["runs"] == 14
 
 
+def test_identical_input_produces_identical_verdict():
+    data = worked_example()
+    engine = VerdictEngine()
+    first = engine.evaluate(data)
+    second = engine.evaluate(data)
+
+    assert first == second
+
+
 def test_startup_preset_matches_roadmap_weights():
     data = worked_example()
     data["profile_goal"] = "startup"

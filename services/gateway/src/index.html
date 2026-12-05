@@ -357,7 +357,10 @@ import { readRunEvents } from "/run-stream.mjs";
     if (run.status === "failed") return target.replaceChildren(el("p", run.error || "Run failed.", "status error"));
     if (run.status === "running") return target.replaceChildren(el("p", `Run ${run.id} is running…`, "muted"));
     const result = run.result;
-    if (run.kind === "discover" && result?.ideas) {
+    if (run.kind === "discover" && Array.isArray(result?.ideas)) {
+      if (!result.ideas.length) {
+        return target.replaceChildren(el("p", "No ideas found. Try a different niche or update your interests.", "muted"));
+      }
       const section = el("div");
       for (const item of result.ideas) renderVerdict(item.verdict, section, item.idea);
       target.replaceChildren(section);
@@ -420,6 +423,7 @@ import { readRunEvents } from "/run-stream.mjs";
       }));
       history.append(row);
     }
+    if (!result.ideas.length) history.append(el("p", "No saved ideas yet.", "muted"));
   }
   async function compare() {
     const firstId = $("compareFirst").value;

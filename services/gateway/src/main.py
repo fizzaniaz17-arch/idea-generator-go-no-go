@@ -42,6 +42,13 @@ from services.critic.src.guardrails import check_claim
 from services.gateway.src.routes.ideas import IdeaRouteServices, create_idea_router
 from services.gateway.src.routes.accounts import router as account_router
 from services.gateway.src.services.accounts import authenticated_user_id, get_profile
+from services.gateway.src.services.upstream import (
+    generate_ideas,
+    score_idea as score_idea_upstream,
+    search_evidence,
+    validate_ideation_configuration,
+    validate_service_configuration,
+)
 from services.orchestrator.src.state_machine import WorkflowState, WorkflowStateMachine
 from services.verdict.src.engine import DIMENSIONS, VerdictEngine
 
@@ -112,6 +119,8 @@ def validate_startup_environment():
             raise RuntimeError("DATABASE_URL contains a placeholder password")
     if database_url and not database_url.startswith(("postgres://", "postgresql://", "sqlite:///")):
         raise RuntimeError("DATABASE_URL uses an unsupported database scheme")
+    validate_service_configuration(required=app_env in {"compose", "production"})
+    validate_ideation_configuration()
 
 
 @app.middleware("http")
@@ -156,6 +165,8 @@ def _trace(
     output,
     cache_hit=False,
     latency_ms=0,
+    retries=0,
+    model=None,
 ):
     existing = list_traces(run_id)
     if len(existing) >= max_run_steps:
@@ -175,8 +186,8 @@ def _trace(
         "tokens_out": 0,
         "cost_usd": 0.0,
         "latency_ms": round(latency_ms, 2),
-        "retries": 0,
-        "model": "deterministic-rules@v1",
+        "retries": retries,
+        "model": model or output.get("model", "deterministic-rules@v1"),
         "cache_hit": cache_hit,
         "error": None,
         "ts": datetime.now(timezone.utc).isoformat(),
@@ -193,7 +204,20 @@ def _auth(authorization):
     return authenticated_user_id(authorization)
 
 
-def _evidence_for(profile, niche=None):
+def _niche_list(niche):
+    if isinstance(niche, str):
+        return [item.strip() for item in niche.split(",") if item.strip()]
+    return [str(item).strip() for item in (niche or []) if str(item).strip()]
+
+
+def _evidence_for(profile, niche=None, query=None, limit=10, retry_callback=None):
+    if validate_service_configuration():
+        niches = _niche_list(niche)
+        if not niches:
+            niches = profile.get("interests", [])
+        search_query = query or " ".join(niches or [profile.get("goal", "student project")])
+        return search_evidence(search_query, niches, limit, retry_callback)
+
     selected = {item.strip().casefold() for item in (niche or "").split(",") if item.strip()}
     interests = {item.casefold() for item in profile.get("interests", [])}
     return [
@@ -215,7 +239,10 @@ def _evidence_for(profile, niche=None):
     ]
 
 
-def _score_idea(idea, profile, evidence):
+def _score_idea(idea, profile, evidence, retry_callback=None):
+    if validate_service_configuration():
+        return score_idea_upstream(idea, profile, evidence, retry_callback)
+
     verified = [item for item in evidence if item.get("verified")]
     source_count = len({item["card_id"] for item in verified})
     platform_count = len({item["source"] for item in verified})
@@ -411,32 +438,139 @@ def _execute_discover(user_id, run_id, payload, transition):
     transition(WorkflowState.PROFILE_LOOKUP)
     profile = _profile(user_id, payload.get("interests"))
     transition(WorkflowState.EVIDENCE_RETRIEVAL)
-    evidence = _evidence_for(profile, payload.get("niche"))
-    _trace(
-        run_id,
-        3,
-        "knowledge_retriever",
-        "tool_call",
-        "search_kb",
-        payload,
-        {"items": len(evidence), "evidence": evidence},
-    )
-    transition(WorkflowState.IDEA_DRAFTING)
+    integrated = validate_service_configuration()
+    if integrated:
+        ideation_retries = 0
+
+        def note_ideation_retry():
+            nonlocal ideation_retries
+            ideation_retries += 1
+
+        ideation_started = perf_counter()
+        niches = _niche_list(payload.get("niche")) or payload.get("interests") or profile["interests"]
+        discovery = generate_ideas(
+            niches,
+            max_ideas=5,
+            max_rounds=3,
+            retry_callback=note_ideation_retry,
+        )
+        _trace(
+            run_id,
+            3,
+            "ideation_agents",
+            "agent",
+            "generate_ideas",
+            {"niches": niches},
+            {
+                "ideas": discovery["ideas"],
+                "reason": discovery["reason"],
+                "cards_analyzed": discovery["cards_analyzed"],
+                "model": discovery["agent_implementation"],
+            },
+            latency_ms=(perf_counter() - ideation_started) * 1000,
+            retries=ideation_retries,
+            model=discovery["agent_implementation"],
+        )
+        candidates = discovery["ideas"]
+        evidence_retries = 0
+
+        def note_evidence_retry():
+            nonlocal evidence_retries
+            evidence_retries += 1
+
+        evidence_query = " ".join(
+            candidate["problem_signal"] for candidate in candidates
+        ) or " ".join(niches or [profile.get("goal", "student project")])
+        evidence_query = evidence_query[:500]
+        evidence_started = perf_counter()
+        evidence = _evidence_for(
+            profile,
+            niches,
+            query=evidence_query,
+            limit=100,
+            retry_callback=note_evidence_retry,
+        )
+        _trace(
+            run_id,
+            4,
+            "knowledge_retriever",
+            "tool_call",
+            "search_kb",
+            {"niches": niches, "query": evidence_query},
+            {"items": len(evidence), "evidence": evidence},
+            latency_ms=(perf_counter() - evidence_started) * 1000,
+            retries=evidence_retries,
+            model="knowledge-base",
+        )
+        evidence_by_id = {item["evidence_id"]: item for item in evidence}
+        transition(WorkflowState.IDEA_DRAFTING)
+    else:
+        evidence = _evidence_for(profile, payload.get("niche"))
+        _trace(
+            run_id,
+            3,
+            "knowledge_retriever",
+            "tool_call",
+            "search_kb",
+            payload,
+            {"items": len(evidence), "evidence": evidence},
+        )
+        transition(WorkflowState.IDEA_DRAFTING)
+        candidates = CARDS
+        evidence_by_id = {}
+
     transition(WorkflowState.SCORING)
     ideas = []
     recorded_evaluations = []
-    for card in CARDS:
-        if evidence and card["card_id"] not in {item["card_id"] for item in evidence}:
-            continue
-        idea = {
-            "id": f"idea_{uuid.uuid4().hex[:10]}",
-            "title": f"{card['name']} for {profile['goal']}",
-            "description": card["quote"],
-            "niche_tags": [card["niche"]],
-            "estimated_hours": 180,
-        }
-        idea_evidence = [item for item in evidence if item["card_id"] == card["card_id"]]
-        scores = _score_idea(idea, profile, idea_evidence)
+    for candidate in candidates:
+        if integrated:
+            idea = {
+                "id": f"idea_{uuid.uuid4().hex[:10]}",
+                "title": candidate["title"],
+                "description": (
+                    f"{candidate['hypothesis']} {candidate['validation_step']}"
+                ),
+                "niche_tags": [candidate["niche"]],
+                "estimated_hours": 180,
+            }
+            idea_evidence = []
+            for item in candidate["evidence"]:
+                kb_item = evidence_by_id.get(item["evidence_id"])
+                if kb_item and kb_item["card_id"] == item["card_id"]:
+                    idea_evidence.append(kb_item)
+                else:
+                    idea_evidence.append(
+                        {
+                            **item,
+                            "verified": False,
+                        }
+                    )
+        else:
+            card = candidate
+            if evidence and card["card_id"] not in {item["card_id"] for item in evidence}:
+                continue
+            idea = {
+                "id": f"idea_{uuid.uuid4().hex[:10]}",
+                "title": f"{card['name']} for {profile['goal']}",
+                "description": card["quote"],
+                "niche_tags": [card["niche"]],
+                "estimated_hours": 180,
+            }
+            idea_evidence = [item for item in evidence if item["card_id"] == card["card_id"]]
+
+        scoring_retries = 0
+
+        def note_scoring_retry():
+            nonlocal scoring_retries
+            scoring_retries += 1
+
+        scoring_started = perf_counter()
+        scores = _score_idea(
+            idea,
+            profile,
+            idea_evidence,
+            note_scoring_retry if integrated else None,
+        )
         evaluation = _evaluation_input(idea, profile, idea_evidence, scores, run_id)
         _trace(
             run_id,
@@ -445,7 +579,9 @@ def _execute_discover(user_id, run_id, payload, transition):
             "agent",
             "score_idea",
             {"idea_id": idea["id"]},
-            {"scores": scores},
+            {"scores": scores, "model": scores[0]["model"] if scores else None},
+            latency_ms=(perf_counter() - scoring_started) * 1000,
+            retries=scoring_retries,
         )
         result = _evaluate(idea, profile, idea_evidence, evaluation, run_id, 4 + len(ideas))
         save_idea_version(user_id, idea, result, evaluation)
@@ -453,6 +589,13 @@ def _execute_discover(user_id, run_id, payload, transition):
         recorded_evaluations.append({"idea": idea, "input": evaluation})
     ideas.sort(key=lambda item: item["verdict"]["score"], reverse=True)
     response = {"ideas": ideas}
+    if integrated:
+        response.update(
+            {
+                "reason": discovery["reason"],
+                "limitations": discovery["limitations"],
+            }
+        )
     save_run(
         run_id,
         user_id,
@@ -495,7 +638,22 @@ def _execute_validate(user_id, run_id, payload, transition):
     idea = dict(payload["idea"])
     idea["id"] = idea.get("id") or f"idea_{uuid.uuid4().hex[:10]}"
     transition(WorkflowState.EVIDENCE_RETRIEVAL)
-    evidence = _evidence_for(profile, ", ".join(idea.get("niche_tags", [])))
+    retrieval_retries = 0
+
+    def note_retrieval_retry():
+        nonlocal retrieval_retries
+        retrieval_retries += 1
+
+    retrieval_started = perf_counter()
+    retrieval_query = " ".join(
+        [idea["title"], idea["description"], *idea.get("niche_tags", [])]
+    )
+    evidence = _evidence_for(
+        profile,
+        ", ".join(idea.get("niche_tags", [])),
+        query=retrieval_query,
+        retry_callback=note_retrieval_retry,
+    )
     _trace(
         run_id,
         3,
@@ -504,10 +662,20 @@ def _execute_validate(user_id, run_id, payload, transition):
         "search_kb",
         {"niche_tags": idea.get("niche_tags", [])},
         {"items": len(evidence), "evidence": evidence},
+        latency_ms=(perf_counter() - retrieval_started) * 1000,
+        retries=retrieval_retries,
+        model="knowledge-base",
     )
-    scores = _score_idea(idea, profile, evidence)
-    evaluation = _evaluation_input(idea, profile, evidence, scores, run_id)
     transition(WorkflowState.SCORING)
+    scoring_retries = 0
+
+    def note_scoring_retry():
+        nonlocal scoring_retries
+        scoring_retries += 1
+
+    scoring_started = perf_counter()
+    scores = _score_idea(idea, profile, evidence, note_scoring_retry)
+    evaluation = _evaluation_input(idea, profile, evidence, scores, run_id)
     _trace(
         run_id,
         4,
@@ -515,7 +683,9 @@ def _execute_validate(user_id, run_id, payload, transition):
         "agent",
         "score_idea",
         {"idea_id": idea["id"]},
-        {"scores": scores},
+        {"scores": scores, "model": scores[0]["model"] if scores else None},
+        latency_ms=(perf_counter() - scoring_started) * 1000,
+        retries=scoring_retries,
     )
     result = _evaluate(idea, profile, evidence, evaluation, run_id, 4)
     transition(WorkflowState.VERDICT)
@@ -616,6 +786,11 @@ def discover(
     authorization: str | None = Header(default=None),
 ):
     user_id = _auth(authorization)
+    if validate_service_configuration() and not validate_ideation_configuration():
+        raise HTTPException(
+            status_code=503,
+            detail="Discover requires IDEATION_URL while integrated services are enabled.",
+        )
     request_data = _apply_run_ceilings(payload.model_dump())
     run_id = _new_run(user_id, "discover", request_data, "running")
     pending = _maybe_approval(user_id, run_id, "discover", request_data)
