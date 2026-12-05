@@ -213,7 +213,7 @@ def test_runner_collects_both_sources_and_reports_partial_failures(tmp_path):
     assert client.calls[-1] == (
         "github",
         "search_repositories",
-        {"q": "student project ideas", "per_page": "1"},
+        {"q": "student project ideas", "per_page": "1", "page": "1"},
     )
 
 

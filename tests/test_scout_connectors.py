@@ -135,6 +135,38 @@ def test_hackernews_scout_returns_an_empty_batch_for_no_stories():
     assert client.calls == [("hackernews", "topstories", {})]
 
 
+def test_hackernews_scout_paginates_story_ids_by_offset():
+    client = StubToolClient(
+        {
+            ("hackernews", "topstories", None): response(
+                "hackernews",
+                [10, 11, 12],
+            ),
+            ("hackernews", "item", "11"): response(
+                "hackernews",
+                {"id": 11, "type": "story", "title": "Second story"},
+            ),
+            ("hackernews", "item", "12"): response(
+                "hackernews",
+                {"id": 12, "type": "story", "title": "Third story"},
+            ),
+        }
+    )
+
+    second = HackerNewsScout(client).collect(limit=1, offset=1)
+    third = HackerNewsScout(client).collect(limit=2, offset=2)
+
+    assert [card.source_id for card in second.cards] == ["11"]
+    assert second.has_more
+    assert [card.source_id for card in third.cards] == ["12"]
+    assert not third.has_more
+
+
+def test_hackernews_scout_rejects_invalid_offset():
+    with pytest.raises(ValueError, match="offset must be a non-negative integer"):
+        HackerNewsScout(StubToolClient({})).collect(offset=-1)
+
+
 def test_hackernews_scout_skips_non_story_and_unsafe_url():
     client = StubToolClient(
         {
@@ -192,9 +224,10 @@ def test_github_scout_normalizes_repositories_and_sends_bounded_search():
         }
     )
 
-    result = GitHubScout(client).collect("workflow automation", limit=1)
+    result = GitHubScout(client).collect("workflow automation", limit=1, page=2)
 
     assert len(result.cards) == 1
+    assert result.has_more
     card = result.cards[0]
     assert card.id == "card_github_team%2Fproject"
     assert card.source_id == "team/project"
@@ -206,7 +239,7 @@ def test_github_scout_normalizes_repositories_and_sends_bounded_search():
         (
             "github",
             "search_repositories",
-            {"q": "workflow automation", "per_page": "1"},
+            {"q": "workflow automation", "per_page": "1", "page": "2"},
         )
     ]
 
