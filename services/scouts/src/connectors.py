@@ -1,4 +1,5 @@
 import json
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from html.parser import HTMLParser
@@ -9,13 +10,22 @@ import httpx
 from pydantic import BaseModel, Field
 
 MAX_ITEMS_PER_SOURCE = 100
+MAX_M5_RETRY_AFTER_SECONDS = 900
+MAX_M5_RATE_LIMIT_RETRIES = 1
 
 
 class FetchResponse(Protocol):
-    source: str
-    url: str
-    text: str
-    fetched_at: str
+    @property
+    def source(self) -> str: ...
+
+    @property
+    def url(self) -> str: ...
+
+    @property
+    def text(self) -> str: ...
+
+    @property
+    def fetched_at(self) -> str: ...
 
 
 class ToolClient(Protocol):
@@ -53,17 +63,45 @@ class HTTPM5Client:
         resource: str,
         parameters: dict[str, str] | None = None,
     ) -> FetchResponse:
+        rate_limit_retries = 0
         try:
-            response = self._client.post(
-                f"{self._base_url}/fetch",
-                json={
-                    "source": source,
-                    "resource": resource,
-                    "parameters": parameters or {},
-                },
-            )
-            response.raise_for_status()
-            payload = response.json()
+            while True:
+                response = self._client.post(
+                    f"{self._base_url}/fetch",
+                    json={
+                        "source": source,
+                        "resource": resource,
+                        "parameters": parameters or {},
+                    },
+                )
+                if (
+                    response.status_code == 429
+                    and rate_limit_retries < MAX_M5_RATE_LIMIT_RETRIES
+                ):
+                    retry_after = response.headers.get("retry-after")
+                    try:
+                        delay = int(retry_after) if retry_after is not None else -1
+                    except ValueError:
+                        delay = -1
+                    if 0 <= delay <= MAX_M5_RETRY_AFTER_SECONDS:
+                        time.sleep(delay)
+                        rate_limit_retries += 1
+                        continue
+                response.raise_for_status()
+                payload = response.json()
+                break
+        except httpx.HTTPStatusError as error:
+            detail = f"M5 fetch request failed with HTTP {error.response.status_code}"
+            try:
+                error_payload = error.response.json()
+            except ValueError:
+                error_payload = None
+            if (
+                isinstance(error_payload, dict)
+                and isinstance(error_payload.get("detail"), str)
+            ):
+                detail += f": {error_payload['detail']}"
+            raise ScoutClientError(detail) from error
         except httpx.HTTPError as error:
             raise ScoutClientError("M5 fetch request failed") from error
         except ValueError as error:
@@ -101,7 +139,7 @@ class IdeaCard(BaseModel):
     customer: str = ""
     niche_tags: list[str] = Field(default_factory=list)
     stage: str
-    source: Literal["hackernews", "github"]
+    source: Literal["hackernews", "github", "producthunt"]
     url: str
     text: str
     fetched_at: str
@@ -116,9 +154,10 @@ class ScoutFailure:
 
 @dataclass(frozen=True)
 class ScoutResult:
-    source: Literal["hackernews", "github"]
+    source: Literal["hackernews", "github", "producthunt"]
     cards: tuple[IdeaCard, ...]
     failures: tuple[ScoutFailure, ...]
+    next_cursor: str | None = None
 
 
 class _VisibleTextParser(HTMLParser):
@@ -346,6 +385,136 @@ class GitHubScout:
                 "stargazers_count": _int_or_none(repository.get("stargazers_count")),
                 "forks_count": _int_or_none(repository.get("forks_count")),
                 "archived": repository.get("archived") is True,
+            },
+        )
+
+
+class ProductHuntScout:
+    def __init__(self, tool_client: ToolClient):
+        self._tool_client = tool_client
+
+    def collect(self, limit: int = 20, after: str | None = None) -> ScoutResult:
+        _validate_limit(limit)
+        if after is not None and not after.strip():
+            raise ValueError("Product Hunt cursor must not be empty")
+
+        parameters = {"first": str(limit)}
+        if after is not None:
+            parameters["after"] = after
+        try:
+            response = self._tool_client.fetch("producthunt", "posts", parameters)
+            payload = _decode_json(response, "posts")
+        except ScoutClientError as error:
+            return ScoutResult(
+                source="producthunt",
+                cards=(),
+                failures=(ScoutFailure("posts", str(error)),),
+            )
+
+        if isinstance(payload, dict) and payload.get("errors"):
+            return ScoutResult(
+                source="producthunt",
+                cards=(),
+                failures=(ScoutFailure("posts", "Product Hunt returned GraphQL errors"),),
+            )
+        posts = self._posts_from_payload(payload)
+        if posts is None:
+            return ScoutResult(
+                source="producthunt",
+                cards=(),
+                failures=(ScoutFailure("posts", "Product Hunt returned an invalid posts page"),),
+            )
+
+        edges, next_cursor = posts
+        cards: list[IdeaCard] = []
+        failures: list[ScoutFailure] = []
+        for index, edge in enumerate(edges):
+            try:
+                if not isinstance(edge, Mapping):
+                    raise ScoutClientError("Product Hunt returned an invalid post edge")
+                card = self._card_from_post(edge.get("node"), response.fetched_at)
+                cards.append(card)
+            except (ScoutClientError, ValueError) as error:
+                failures.append(ScoutFailure(f"post:{index}", str(error)))
+        return ScoutResult(
+            "producthunt",
+            tuple(cards),
+            tuple(failures),
+            next_cursor=next_cursor,
+        )
+
+    @staticmethod
+    def _posts_from_payload(
+        payload: object,
+    ) -> tuple[list[object], str | None] | None:
+        if not isinstance(payload, dict) or payload.get("errors"):
+            return None
+        data = payload.get("data")
+        posts = data.get("posts") if isinstance(data, dict) else None
+        if not isinstance(posts, dict) or not isinstance(posts.get("edges"), list):
+            return None
+        page_info = posts.get("pageInfo")
+        if not isinstance(page_info, dict) or not isinstance(
+            page_info.get("hasNextPage"),
+            bool,
+        ):
+            return None
+        has_next_page = page_info["hasNextPage"]
+        end_cursor = page_info.get("endCursor")
+        if has_next_page and (
+            not isinstance(end_cursor, str) or not end_cursor.strip()
+        ):
+            return None
+        return posts["edges"], end_cursor if has_next_page else None
+
+    @staticmethod
+    def _card_from_post(post: object, fetched_at: str) -> IdeaCard:
+        if not isinstance(post, Mapping):
+            raise ScoutClientError("Product Hunt returned an invalid post")
+        post_id = post.get("id")
+        if (
+            isinstance(post_id, bool)
+            or not isinstance(post_id, (int, str))
+            or not str(post_id).strip()
+        ):
+            raise ScoutClientError("Product Hunt post has no stable ID")
+        name = post.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise ScoutClientError("Product Hunt post has no name")
+        tagline = post.get("tagline")
+        description = post.get("description")
+        if tagline is not None and not isinstance(tagline, str):
+            raise ScoutClientError("Product Hunt post has an invalid tagline")
+        if description is not None and not isinstance(description, str):
+            raise ScoutClientError("Product Hunt post has an invalid description")
+        post_url = _valid_external_url(post.get("url"), "")
+        try:
+            hostname = urlsplit(post_url).hostname
+        except ValueError:
+            hostname = None
+        if not hostname or not (
+            hostname == "producthunt.com" or hostname.endswith(".producthunt.com")
+        ):
+            raise ScoutClientError("Product Hunt post has an invalid public URL")
+
+        clean_name = name.strip()
+        clean_tagline = (tagline or "").strip()
+        clean_description = (description or "").strip()
+        return IdeaCard(
+            id=_stable_id("producthunt", str(post_id)),
+            source_id=str(post_id),
+            name=clean_name,
+            summary=clean_tagline or clean_description or clean_name,
+            stage="launched",
+            source="producthunt",
+            url=post_url,
+            text="\n".join(
+                part for part in (clean_name, clean_tagline, clean_description) if part
+            ),
+            fetched_at=fetched_at,
+            metadata={
+                "created_at": _str_or_none(post.get("createdAt")),
+                "votes_count": _int_or_none(post.get("votesCount")),
             },
         )
 
