@@ -21,6 +21,8 @@ replace CI or human review.
 | AgenticOps pod-replacement persistence | Built and deployed `idea-validator/agentops:member2-durable-20261205`; trace `member2-pvc-persistence-d5794a03f2ac4127883c77dd61b57b3b` replayed with the same `trace_id` after a rollout restart; `/ready` passed, the replacement pod was 1/1 Ready, and the 2 GiB `agentops-data` PVC remained Bound |
 | Main-repository test suite after PR #54 merge | 155 passed; one existing Starlette deprecation warning |
 | PR #40 and PR #54 | Both merged on 2026-12-05; test, Docker, and SonarCloud checks passed |
+| Platform branch `member2/platform-completion`, local test and lock validation | 182 Python tests passed, targeted Ruff passed, and the hash-locked dependency dry run passed |
+| PR #55, head `5c84a8a` | Test, all 10 Docker builds, and SonarCloud checks passed; PR is mergeable and awaiting review |
 
 ## Subsequent read-only status check
 
@@ -65,6 +67,8 @@ replace CI or human review.
   configured Product Hunt token, Kubernetes context, or local M5 endpoint.
 - PR #53, PR #40, and PR #54 are merged; their test, Docker, and SonarCloud
   checks passed. The PR #40 test-fraction validation fix is included in main.
+  PR #55 is open, mergeable, and has passing test, Docker, and SonarCloud checks;
+  team review and merge are still pending.
 - The deployed tools image had an older robots parser that incorrectly denied
   Hacker News JSON paths. The current source and its regression test honor the
   live `Allow: /*.json$` rule. The refreshed image now serves five sampled
