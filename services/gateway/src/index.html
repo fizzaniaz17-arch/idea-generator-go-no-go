@@ -61,6 +61,7 @@
     .score-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
     .score{padding:12px;border:1px solid var(--line);border-radius:10px;background:linear-gradient(145deg,#fff,#f8fafd)}
     .score strong{display:block;font-size:11px;text-transform:capitalize;color:#52647a}.score span{font-size:20px;font-weight:800;color:#243f80}
+    .score .score-reason{display:block;margin-top:5px;color:var(--muted);line-height:1.45}
     .gate-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:13px 0}
     .gate{padding:9px 10px;background:#f5f8fb;border:1px solid #edf1f5;border-radius:8px;font-size:12px;font-weight:650}
     .pass{color:#176a3a}.fail{color:#a3222c}.gate.unknown{color:#64758b;background:#f3f5f8}
@@ -417,6 +418,7 @@ import { readRunEvents } from "/run-stream.mjs";
       score.append(el("strong", item.dimension.replaceAll("_", " ")));
       score.append(el("span", `${item.score}/5`));
       score.append(el("small", ` · conf ${item.confidence}`));
+      score.append(el("small", item.reason || "No scoring explanation supplied.", "score-reason"));
       scores.append(score);
     }
     card.append(scores);
