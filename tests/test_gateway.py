@@ -240,6 +240,7 @@ def test_profile_change_changes_idea_feasibility():
             profile = client.get("/profile", headers=headers).json()
             profile["hours_per_week"] = hours_per_week
             profile["weeks_available"] = 10
+            profile["team_size"] = 1
             assert client.put("/profile", headers=headers, json=profile).status_code == 200
 
             started = client.post(
@@ -267,6 +268,51 @@ def test_profile_change_changes_idea_feasibility():
                 assert feasibility["score"] == 2.5
             else:
                 assert feasibility["score"] == 5.0
+
+
+def test_fallback_and_verdict_feasibility_use_team_capacity(monkeypatch):
+    monkeypatch.setattr(gateway_main, "validate_service_configuration", lambda: False)
+    idea = {"id": "team-project", "estimated_hours": 100}
+    profile = {
+        "hours_per_week": 10,
+        "weeks_available": 10,
+        "team_size": 2,
+    }
+
+    scores = gateway_main._score_idea(idea, profile, [])
+    evaluation = gateway_main._evaluation_input(
+        idea,
+        profile,
+        [],
+        scores,
+        "run-team",
+    )
+    feasibility = next(score for score in scores if score["dimension"] == "feasibility")
+
+    assert feasibility["features"]["available_hours"] == 200
+    assert feasibility["score"] == 5.0
+    assert evaluation["available_hours"] == 200
+
+
+def test_fallback_feasibility_is_unknown_without_team_size(monkeypatch):
+    monkeypatch.setattr(gateway_main, "validate_service_configuration", lambda: False)
+    idea = {"id": "unknown-team", "estimated_hours": 100}
+    profile = {"hours_per_week": 10, "weeks_available": 10}
+
+    scores = gateway_main._score_idea(idea, profile, [])
+    evaluation = gateway_main._evaluation_input(
+        idea,
+        profile,
+        [],
+        scores,
+        "run-unknown-team",
+    )
+    feasibility = next(score for score in scores if score["dimension"] == "feasibility")
+
+    assert feasibility["score"] == 2.5
+    assert feasibility["confidence"] == 0.15
+    assert feasibility["features"]["available_hours"] is None
+    assert evaluation["available_hours"] is None
 
 
 def test_missing_capacity_stays_unknown_instead_of_using_profile_defaults():

@@ -91,6 +91,7 @@ function verdict(version = 1, outcome = "GO") {
       dimension,
       score: 4,
       confidence: 0.8,
+      reason: `${dimension} evidence supports this rating.`,
     })),
     weights: Object.fromEntries(dimensions.map((dimension) => [dimension, 1])),
     sensitivity: { reasons: [] },
@@ -414,6 +415,7 @@ test("Validate answer and approval continue to a verdict", async (t) => {
   await page.getByLabel("Approved budget in USD").fill("0.5");
   await page.getByRole("button", { name: "Approve" }).click();
   await page.locator("#validateResult .badge").waitFor();
+  await page.getByText("demand evidence supports this rating.", { exact: true }).waitFor();
 
   assert.deepEqual(answerBody, { answer: "120 hours" });
   assert.deepEqual(approvalBody, { decision: "approve", approved_budget_usd: 0.5 });

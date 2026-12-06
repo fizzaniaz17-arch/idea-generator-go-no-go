@@ -248,14 +248,20 @@ def _score_idea(idea, profile, evidence, retry_callback=None):
     platform_count = len({item["source"] for item in verified})
     hours_per_week = profile.get("hours_per_week")
     weeks_available = profile.get("weeks_available")
+    team_size = profile.get("team_size")
     available_hours = (
-        hours_per_week * weeks_available
-        if hours_per_week is not None and weeks_available is not None
+        hours_per_week * weeks_available * team_size
+        if hours_per_week is not None
+        and weeks_available is not None
+        and team_size is not None
         else None
     )
     estimate_value = idea.get("estimated_hours")
     estimated_hours = float(estimate_value) if estimate_value is not None else None
-    feasibility_known = available_hours is not None and estimated_hours is not None
+    feasibility_known = (
+        available_hours is not None
+        and estimated_hours is not None
+    )
     feasibility_score = (
         round(min(5.0, 5 * available_hours / max(estimated_hours, 1)), 1)
         if feasibility_known
@@ -304,6 +310,7 @@ def _score_idea(idea, profile, evidence, retry_callback=None):
             "features": {
                 "available_hours": available_hours,
                 "estimated_hours": estimated_hours,
+                "team_size": team_size,
             },
             "reason": (
                 "Compared estimated work with the saved student profile."
@@ -344,9 +351,12 @@ def _evaluation_input(idea, profile, evidence, scores, run_id, version=1, **over
     verified = [item for item in evidence if item.get("verified")]
     hours_per_week = profile.get("hours_per_week")
     weeks_available = profile.get("weeks_available")
+    team_size = profile.get("team_size")
     available_hours = (
-        hours_per_week * weeks_available
-        if hours_per_week is not None and weeks_available is not None
+        hours_per_week * weeks_available * team_size
+        if hours_per_week is not None
+        and weeks_available is not None
+        and team_size is not None
         else None
     )
     evaluation = {
@@ -569,7 +579,6 @@ def _execute_discover(user_id, run_id, payload, transition):
                     f"{candidate['hypothesis']} {candidate['validation_step']}"
                 ),
                 "niche_tags": [candidate["niche"]],
-                "estimated_hours": 180,
             }
             idea_evidence = []
             for item in candidate["evidence"]:
