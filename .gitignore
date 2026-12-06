@@ -9,3 +9,5 @@ __pycache__/
 eval/cards.snapshot.checkpoint.json
 dist/
 build/
+jobs/finetune/prepared/
+jobs/finetune/runs/
