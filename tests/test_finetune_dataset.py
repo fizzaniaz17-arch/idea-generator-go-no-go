@@ -97,6 +97,7 @@ def test_prepare_dataset_writes_splits_and_manifest(tmp_path):
     assert manifest["dataset_examples"] == 18
     assert manifest["train_examples"] + manifest["test_examples"] == 18
     assert manifest["human_checked_test_examples"] == 6
+    assert set(manifest["train_idea_ids"]).isdisjoint(manifest["test_idea_ids"])
     assert json.loads((output / "manifest.json").read_text(encoding="utf-8")) == manifest
 
 

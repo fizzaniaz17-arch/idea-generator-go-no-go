@@ -438,8 +438,10 @@ def prepare_dataset(
         "dataset_ideas": len({example["idea_id"] for example in examples}),
         "train_examples": len(train),
         "train_ideas": len({example["idea_id"] for example in train}),
+        "train_idea_ids": sorted({example["idea_id"] for example in train}),
         "test_examples": len(test),
         "test_ideas": len({example["idea_id"] for example in test}),
+        "test_idea_ids": sorted({example["idea_id"] for example in test}),
         "human_checked_test_examples": human_checked_test,
         "scenario_types": sorted(
             {

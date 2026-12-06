@@ -1,0 +1,28 @@
+{
+  "base_model": "TinyLlama/TinyLlama-1.1B-Chat-v1.0",
+  "base_model_revision": "fe8a4ea1ffedaf415f4da2f062534de366a451e6",
+  "architecture": "LlamaForCausalLM",
+  "hidden_size": 2048,
+  "layers": 22,
+  "base_parameters_before_adapter": 1100048384,
+  "dtype": "float16",
+  "device": "cuda:0",
+  "gpu": "NVIDIA Quadro M1200",
+  "gpu_compute_capability": "5.0",
+  "inference_smoke_completed": true,
+  "lora_adapter_attachment_smoke_completed": true,
+  "lora_rank": 8,
+  "lora_alpha": 16,
+  "lora_dropout": 0.05,
+  "lora_trainable_parameters": 6307840,
+  "gpu_memory_allocated_after_adapter_bytes": 2227425792,
+  "gpu_memory_reserved_after_adapter_bytes": 2321547264,
+  "training_optimizer_step_run": false,
+  "dataset_evaluation_run": false,
+  "notes": [
+    "The inference smoke used a generic prompt, not a scorer dataset example.",
+    "The generic generation included an out-of-range score of 10 and was not treated as an evaluation result.",
+    "LoRA was attached to verify target-module compatibility; no optimizer step or adapter checkpoint was created.",
+    "Memory usage is the observed base model plus adapter attachment, not peak training memory."
+  ]
+}
