@@ -32,21 +32,42 @@ counts and idea IDs, and the actual human-reviewed row count before loading
 model weights. Provisional synthetic training uses a separate output directory
 and is not official evaluation.
 
-The original checkout is `main` at
-`69f331a6de1e24258d8a3cfedd8c2700f8e6956e`. PR #64 is open at
-`0e081fb98f903363a7493bf4fcf6f9ff1f897281`; it has not been merged. The
-isolated experiment worktree is based on that PR head and does not alter the
-original `main` worktree. The exact prepared train/test files and manifest were
-generated and verified in the experiment worktree before model loading.
+At training time, the original local checkout was `main` at
+`69f331a6de1e24258d8a3cfedd8c2700f8e6956e`. The experiment worktree used PR #64
+head `0e081fb98f903363a7493bf4fcf6f9ff1f897281`, and the exact prepared
+train/test files and manifest were verified there before model loading. PR #64
+was later merged into `main`; the current remote main head is
+`c17e0dcaf991706733fcffc35e2900bc076b0ca0`, whose history contains the PR #64
+preflight and PR #65 provenance/threshold commits. PR #65 (head
+`c69d9141072b1823d2025435e52992cf7413709e`) was merged on 2026-12-06. The
+original local `main` checkout remains at its earlier commit and was not changed
+by this work.
 
-The isolated branch is `experiment/official-qlora-2026-12-06`, currently based
-on `0e081fb98f903363a7493bf4fcf6f9ff1f897281`. It adds non-lowerable 300/60
+The official run was performed on
+`experiment/official-qlora-2026-12-06`, based at the time on
+`0e081fb98f903363a7493bf4fcf6f9ff1f897281`. It adds non-lowerable 300/60
 CLI/API floors, an optional NF4 QLoRA path, short-run loss/gradient/update
 checks, run metadata, and adapter/data provenance checks before evaluation.
 Focused tests, Ruff, CUDA/NF4 and paged-optimizer smoke checks, the genuine
 feasibility step, full training, and provenance-checked evaluation completed.
-The experiment changes and artifacts are isolated to this worktree and branch;
-this work does not merge PR #64 or alter `main`.
+PR #66 was merged at head `ee42cf42b651001a0517a8a245c241a4eb3b3417`; its CI
+checks passed. At the time this training evidence was recorded, the experiment branch had five
+follow-up commits beyond remote `main`: `1c84014268ba4bd8bce210603ac4f490553ce24f`,
+`7611cb9bf2bf7698409e35d01322c7ca01db47bc`,
+`76078e33f286a2449816ad2a2c5312bba20ced55`,
+`0ad4014c10b0019b0b977a2a990dbc8d4d64f720`, and
+`05587767a4d6ab1645e23abd8ff2dcb20f4688a2`. These follow-up commits are not
+in `main`; full CI has not run on them. Local verification reported 264 Python
+tests passing and Ruff passing. Subsequent retrieval-review workflow and
+submission-documentation updates are also branch-local; their focused review
+tests and validators pass, but full CI has not run on those updates.
+
+PR #67 is open. Its first CI run passed the Python test job and all ten Docker
+builds, while SonarCloud reported path-handling and complexity findings in the
+new retrieval-review utilities. Those findings were addressed by constraining
+review file paths to the repository and extracting focused validation helpers;
+the latest local run passed 272 Python tests and Ruff. SonarCloud and full CI
+must pass on the follow-up commit before merge.
 
 ## Model configuration
 
@@ -95,10 +116,9 @@ LoRA configuration; the documented setup was not silently changed.
 - PR #64's latest check runs passed the test job, ten Docker builds, and
   SonarCloud analysis. Its PR description reports 235 Python tests, 9 UI
   tests, Ruff, SonarCloud, and 10 Docker builds passing.
-- Open PR #65 (head `c69d9141072b1823d2025435e52992cf7413709e`) contains
-  threshold/provenance work; its current test job, ten Docker builds, and
-  SonarCloud check runs passed. It is not merged and does not replace PR #64's
-  actual held-out-file preflight.
+- PR #65 (head `c69d9141072b1823d2025435e52992cf7413709e`) was merged on
+  2026-12-06. Its threshold/provenance changes complement PR #64's actual
+  held-out-file preflight.
 - Existing `docs/validation-evidence.md` and
   `jobs/finetune/evidence/dataset-validation-f99c942-2026-12-06.json` describe
   earlier snapshots and are superseded on review status by merged PR #63 and

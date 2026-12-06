@@ -9,6 +9,7 @@ from eval.retrieval.evaluate import (
     MINIMUM_RECALL_AT_5,
     evaluate_retrieval,
     load_queries,
+    run_evaluation,
 )
 from services.kb.src.main import (
     CardRecord,
@@ -192,3 +193,43 @@ def test_retrieval_evaluation_uses_at_least_twenty_written_queries():
 
     assert report["query_count"] >= 20
     assert report["recall_at_5"] >= MINIMUM_RECALL_AT_5
+
+
+def test_retrieval_evaluation_rejects_relevance_ids_missing_from_corpus(cards):
+    with pytest.raises(
+        ValueError,
+        match="card IDs absent from the evaluation corpus: card_not_in_snapshot",
+    ):
+        evaluate_retrieval(
+            cards,
+            [
+                {
+                    "query": "campus food surplus",
+                    "relevant_card_ids": ["card_not_in_snapshot"],
+                }
+            ],
+        )
+
+
+def test_retrieval_evaluation_accepts_explicit_corpus_and_query_files(tmp_path, cards):
+    cards_path = tmp_path / "cards.json"
+    cards_path.write_text(
+        json.dumps([card.model_dump(mode="json") for card in cards]),
+        encoding="utf-8",
+    )
+    queries_path = tmp_path / "queries.jsonl"
+    queries_path.write_text(
+        json.dumps(
+            {
+                "query": "campus food surplus",
+                "relevant_card_ids": ["card_alpha"],
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    report = run_evaluation(cards_path, queries_path)
+
+    assert report["query_count"] == 1
+    assert report["recall_at_5"] == 1
