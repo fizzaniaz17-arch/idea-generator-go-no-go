@@ -14,7 +14,10 @@ from jobs.finetune.modeling import (
     resolve_workspace_path,
     target_json,
 )
-from jobs.finetune.prepare_dataset import load_examples
+from jobs.finetune.prepare_dataset import (
+    MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES,
+    load_examples,
+)
 
 
 def _idea_split(
@@ -115,6 +118,28 @@ def _load_training_examples(
     test_ideas = set(manifest.get("test_idea_ids", []))
     if not test_ideas or not train_ideas.isdisjoint(test_ideas):
         raise ValueError("Training and test idea IDs are missing or overlap in the manifest")
+    if manifest.get("provisional") is not True:
+        test_source = source.parent / "test.jsonl"
+        if not test_source.is_file():
+            raise ValueError("Official training requires the prepared test.jsonl")
+        test_examples = load_examples(test_source)
+        if manifest.get("test_examples") != len(test_examples):
+            raise ValueError("Test data row count does not match the split manifest")
+        if {row["idea_id"] for row in test_examples} != test_ideas:
+            raise ValueError("Test idea IDs do not match the split manifest")
+        if train_ideas.intersection(test_ideas):
+            raise ValueError("Training and test idea IDs overlap")
+        human_checked_test = sum(
+            row["human_checked"] is True for row in test_examples
+        )
+        if manifest.get("human_checked_test_examples") != human_checked_test:
+            raise ValueError("Reviewed test row count does not match the split manifest")
+        if human_checked_test < MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES:
+            raise ValueError(
+                f"Official training requires at least "
+                f"{MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES} human-checked test examples; "
+                f"found {human_checked_test}"
+            )
     return examples, manifest
 
 

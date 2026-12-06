@@ -11,7 +11,7 @@ from jobs.finetune.modeling import (
     resolve_workspace_path,
 )
 from jobs.finetune.train import _encode_rows, _idea_split, _load_training_examples
-from jobs.finetune.prepare_dataset import DIMENSIONS, split_by_idea
+from jobs.finetune.prepare_dataset import DIMENSIONS
 
 
 def _examples(idea_count: int = 4) -> list[dict]:
@@ -188,8 +188,43 @@ def test_workspace_paths_reject_traversal(tmp_path):
 
 
 def test_training_loader_checks_disjoint_manifest_idea_ids(tmp_path):
-    examples = _examples()
-    train_rows, test_rows = split_by_idea(examples, seed=42)
+    examples = _examples(11)
+    train_rows = [row for row in examples if row["idea_id"] == "idea-0"]
+    test_rows = [row for row in examples if row["idea_id"] != "idea-0"]
+    for row in train_rows:
+        row["human_checked"] = False
+    split_dir = tmp_path / "prepared"
+    split_dir.mkdir()
+    train_file = split_dir / "train.jsonl"
+    train_file.write_text(
+        "".join(json.dumps(row) + "\n" for row in train_rows),
+        encoding="utf-8",
+    )
+    (split_dir / "test.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in test_rows),
+        encoding="utf-8",
+    )
+    (split_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "train_examples": len(train_rows),
+                "train_idea_ids": sorted({row["idea_id"] for row in train_rows}),
+                "test_idea_ids": sorted({row["idea_id"] for row in test_rows}),
+                "test_examples": len(test_rows),
+                "human_checked_test_examples": len(test_rows),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded, _ = _load_training_examples(train_file, workspace_root=tmp_path)
+
+    assert loaded == train_rows
+
+
+def test_official_training_loader_requires_test_file(tmp_path):
+    examples = _examples(2)
+    train_rows = [row for row in examples if row["idea_id"] == "idea-0"]
     split_dir = tmp_path / "prepared"
     split_dir.mkdir()
     train_file = split_dir / "train.jsonl"
@@ -201,16 +236,87 @@ def test_training_loader_checks_disjoint_manifest_idea_ids(tmp_path):
         json.dumps(
             {
                 "train_examples": len(train_rows),
-                "train_idea_ids": sorted({row["idea_id"] for row in train_rows}),
-                "test_idea_ids": sorted({row["idea_id"] for row in test_rows}),
+                "train_idea_ids": ["idea-0"],
+                "test_idea_ids": ["idea-1"],
             }
         ),
         encoding="utf-8",
     )
 
-    loaded, _ = _load_training_examples(train_file, workspace_root=tmp_path)
+    with pytest.raises(ValueError, match="requires the prepared test.jsonl"):
+        _load_training_examples(train_file, workspace_root=tmp_path)
 
-    assert loaded == train_rows
+
+def test_training_loader_rejects_unreviewed_test_rows_before_training(tmp_path):
+    examples = _examples(11)
+    train_rows = [row for row in examples if row["idea_id"] == "idea-0"]
+    test_rows = [row for row in examples if row["idea_id"] != "idea-0"]
+    for row in train_rows:
+        row["human_checked"] = False
+    test_rows[0]["human_checked"] = False
+
+    split_dir = tmp_path / "prepared"
+    split_dir.mkdir()
+    train_file = split_dir / "train.jsonl"
+    train_file.write_text(
+        "".join(json.dumps(row) + "\n" for row in train_rows),
+        encoding="utf-8",
+    )
+    (split_dir / "test.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in test_rows),
+        encoding="utf-8",
+    )
+    (split_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "train_examples": len(train_rows),
+                "train_idea_ids": sorted({row["idea_id"] for row in train_rows}),
+                "test_examples": len(test_rows),
+                "test_idea_ids": sorted({row["idea_id"] for row in test_rows}),
+                "human_checked_test_examples": len(test_rows) - 1,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="at least 60 human-checked"):
+        _load_training_examples(train_file, workspace_root=tmp_path)
+
+
+def test_training_loader_rejects_manifest_that_overstates_reviewed_rows(tmp_path):
+    examples = _examples(11)
+    train_rows = [row for row in examples if row["idea_id"] == "idea-0"]
+    test_rows = [row for row in examples if row["idea_id"] != "idea-0"]
+    for row in train_rows:
+        row["human_checked"] = False
+    test_rows[0]["human_checked"] = False
+
+    split_dir = tmp_path / "prepared"
+    split_dir.mkdir()
+    train_file = split_dir / "train.jsonl"
+    train_file.write_text(
+        "".join(json.dumps(row) + "\n" for row in train_rows),
+        encoding="utf-8",
+    )
+    (split_dir / "test.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in test_rows),
+        encoding="utf-8",
+    )
+    (split_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "train_examples": len(train_rows),
+                "train_idea_ids": sorted({row["idea_id"] for row in train_rows}),
+                "test_examples": len(test_rows),
+                "test_idea_ids": sorted({row["idea_id"] for row in test_rows}),
+                "human_checked_test_examples": len(test_rows),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Reviewed test row count"):
+        _load_training_examples(train_file, workspace_root=tmp_path)
 
 
 def test_evaluation_excludes_unreviewed_rows(tmp_path, monkeypatch):
