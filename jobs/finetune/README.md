@@ -160,13 +160,40 @@ python -m jobs.finetune.train `
   --train-file jobs/finetune/prepared/provisional/train.jsonl `
   --output-dir jobs/finetune/runs/tinyllama-1.1b-provisional-seed42 `
   --model-name TinyLlama/TinyLlama-1.1B-Chat-v1.0 `
+  --model-revision fe8a4ea1ffedaf415f4da2f062534de366a451e6 `
   --device auto `
   --seed 42 `
   --validation-fraction 0.01
 ```
 
 This small internal validation set is not the held-out evaluation. Do not compare it as an official
-result; do not run the evaluator against the unreviewed 78-row test partition.
+result. The official evaluator remains blocked until the human-review gate passes; the explicitly
+provisional evaluator below is the only supported way to inspect the synthetic test partition.
+
+For an explicitly provisional comparison on the synthetic held-out set, record the base-model
+result before training, then compare the adapter against that same baseline after training. The
+evaluator reports metrics separately against the original synthetic labels and the AI-reviewed
+label overlay; neither is human-reviewed evidence. The pinned revision below is the revision used
+for the model smoke test:
+
+```powershell
+$python = "$env:LOCALAPPDATA\idea-generator-finetune-py313\Scripts\python.exe"
+& $python -m jobs.finetune.evaluate_provisional `
+  --model-revision fe8a4ea1ffedaf415f4da2f062534de366a451e6 `
+  --device cuda `
+  --output jobs/finetune/evidence/provisional-base-evaluation.json
+& $python -m jobs.finetune.evaluate_provisional `
+  --model-revision fe8a4ea1ffedaf415f4da2f062534de366a451e6 `
+  --device cuda `
+  --adapter jobs/finetune/runs/tinyllama-1.1b-provisional-seed42/adapter `
+  --training-config jobs/finetune/runs/tinyllama-1.1b-provisional-seed42/training_config.json `
+  --baseline-report jobs/finetune/evidence/provisional-base-evaluation.json `
+  --output jobs/finetune/evidence/provisional-adapter-evaluation.json
+```
+
+These reports are only provisional synthetic-data diagnostics. They do not satisfy the official
+minimum of 60 genuinely human-checked test examples and must not be presented as real-world
+validation or as evidence of improvement beyond the measured metrics.
 
 ## Student profile setup
 
@@ -250,6 +277,7 @@ generalization estimate. The separate `test.jsonl` is never opened by training:
   --train-file jobs/finetune/prepared/train.jsonl `
   --output-dir jobs/finetune/runs/tinyllama-1.1b-seed42 `
   --model-name TinyLlama/TinyLlama-1.1B-Chat-v1.0 `
+  --model-revision fe8a4ea1ffedaf415f4da2f062534de366a451e6 `
   --device auto `
   --validation-fraction 0.01 `
   --seed 42
@@ -266,6 +294,9 @@ Training uses batch size 1, gradient accumulation 8, gradient checkpointing,
 FP16 on a supported CUDA device, and a deterministic seed. CUDA training checks
 that the installed wheel contains kernels for the GPU architecture and that
 base weights plus a 768 MiB reserve fit before moving the model to the GPU.
+Prompts include compact dimension-specific facts and cited evidence IDs. The
+trainer checks every prompt and target against the configured token budgets
+and fails instead of silently truncating examples.
 The Quadro M1200 is compute capability 5.0; 4-bit QLoRA is not used. The
 1.1B FP16 base weights are about 2.2 GB before training state, so this is a
 conservative edge-of-capacity run rather than a guarantee of fit. If the

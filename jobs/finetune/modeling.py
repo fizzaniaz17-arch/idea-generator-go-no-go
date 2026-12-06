@@ -12,6 +12,34 @@ DIMENSIONS = (
     "learning",
 )
 _RUBRIC_CACHE: dict[str, dict[str, Any]] = {}
+_IDEA_FIELDS = {
+    "competition": (
+        "direct_competitor_count",
+        "market_saturated",
+        "unaddressed_gap",
+        "underserved_segment",
+    ),
+    "demand_pain": ("target_segment",),
+    "differentiation": (
+        "direct_competitor_count",
+        "differentiators",
+        "market_saturated",
+        "target_segment",
+        "unaddressed_gap",
+        "underserved_segment",
+    ),
+    "feasibility": ("estimated_hours",),
+    "learning": ("skills_to_learn",),
+    "risk": ("mitigations", "risk_blocker", "risk_flags"),
+}
+_PROFILE_FIELDS = {
+    "competition": (),
+    "demand_pain": (),
+    "differentiation": (),
+    "feasibility": ("available_technology", "hours_per_week", "team_size", "weeks_available"),
+    "learning": ("learning_priorities", "skill_levels", "skills"),
+    "risk": (),
+}
 
 
 def resolve_workspace_path(
@@ -47,24 +75,91 @@ def load_rubric(dimension: str) -> dict[str, Any]:
 
 
 def make_prompt(example: dict[str, Any]) -> str:
-    rubric = load_rubric(example["dimension"])
-    context = {
-        "idea": example["idea"],
-        "profile": example.get("profile", {}),
-        "evidence": example["evidence"],
-    }
-    anchors = json.dumps(rubric["anchors"], ensure_ascii=False, sort_keys=True)
-    payload = json.dumps(context, ensure_ascii=False, sort_keys=True)
-    return (
-        "You are a careful startup idea scorer. Score only the requested dimension "
-        "using the supplied evidence and rubric. Do not invent evidence IDs. "
-        "Return exactly one JSON object with numeric score from 0 to 5, a concise "
-        "reason, and evidence_ids containing only supplied IDs that support the score.\n"
-        f"Dimension: {example['dimension']} (rubric v3)\n"
-        f"Score anchors: {anchors}\n"
-        f"Input: {payload}\n"
-        "JSON response:"
+    dimension = example["dimension"]
+    rubric = load_rubric(dimension)
+    idea = example["idea"]
+    profile = example.get("profile", {})
+    idea_fields = (
+        ("problem",)
+        if dimension == "demand_pain"
+        else ("title", "problem", *_IDEA_FIELDS[dimension])
     )
+    profile_fields = _PROFILE_FIELDS[dimension]
+    context = {
+        "idea": {
+            key: idea[key]
+            for key in idea_fields
+            if key in idea and idea[key] is not None
+        },
+        "profile": {
+            key: profile[key]
+            for key in profile_fields
+            if key in profile and profile[key] is not None
+        },
+        "evidence": _prompt_evidence(example),
+    }
+    anchors = json.dumps(rubric["anchors"], ensure_ascii=False, separators=(",", ":"))
+    payload = json.dumps(context, ensure_ascii=False, separators=(",", ":"))
+    return (
+        f"{dimension} v3. Score from facts only; do not infer missing data. "
+        "No real-world claims. Return JSON with score, reason, and evidence_ids "
+        "from listed IDs; expand any shared prefix exactly.\n"
+        f"Score anchors: {anchors}\n"
+        f"Input: {payload}\nJSON:"
+    )
+
+
+def _prompt_evidence(example: dict[str, Any]) -> Any:
+    dimension = example["dimension"]
+    evidence = example["evidence"]
+    if example.get("scenario_type") == "synthetic_student_scenario":
+        selected_ids = [
+            item["evidence_id"]
+            for item in evidence
+            if (
+                dimension == "demand_pain"
+                and "#demand-" in item["evidence_id"]
+            )
+            or (
+                dimension != "demand_pain"
+                and item["evidence_id"].endswith("#scenario")
+            )
+        ]
+        if dimension == "demand_pain":
+            prefix = f"{example['idea_id']}#demand-"
+            if selected_ids and all(item.startswith(prefix) for item in selected_ids):
+                return {
+                    "id_prefix": prefix,
+                    "id_suffixes": [item[len(prefix) :] for item in selected_ids],
+                }
+        return {"evidence_ids": selected_ids}
+    selected = [
+        item
+        for item in evidence
+        if item["evidence_id"].endswith("#scenario")
+    ]
+    if dimension == "demand_pain":
+        selected.extend(
+            item for item in evidence if "#demand-" in item["evidence_id"]
+        )
+    elif dimension in {"competition", "differentiation"}:
+        selected.extend(
+            item
+            for item in evidence
+            if item.get("source_type") == "market_reference"
+        )
+        selected = selected[:3]
+    if not selected:
+        selected = [
+            item for item in evidence if item.get("source_type") != "market_reference"
+        ][:3]
+    return [
+        {
+            "evidence_id": item["evidence_id"],
+            "text": item.get("text", "")[:120],
+        }
+        for item in selected
+    ]
 
 
 def target_json(example: dict[str, Any]) -> str:

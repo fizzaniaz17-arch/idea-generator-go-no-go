@@ -648,6 +648,15 @@ def _label_records(scenario: dict[str, Any]) -> dict[str, dict[str, Any]]:
             },
         }
     if quality == "weak":
+        learning_skills = idea.get("skills_to_learn") or []
+        learning_priorities = {
+            priority.casefold()
+            for priority in profile.get("learning_priorities") or []
+        }
+        learning_matches = bool(learning_skills) and all(
+            skill.casefold() in learning_priorities
+            for skill in learning_skills
+        )
         return {
             "demand_pain": {
                 "score": 1,
@@ -691,10 +700,15 @@ def _label_records(scenario: dict[str, Any]) -> dict[str, dict[str, Any]]:
                 "evidence_ids": [context_id],
             },
             "learning": {
-                "score": 1,
+                "score": 5 if learning_matches else 1,
                 "reason": (
-                    "The synthetic student's priorities do not match the proposal's only "
-                    "stated learning outcome, so the portfolio-learning fit is limited."
+                    "The proposed learning outcomes directly match the synthetic student's "
+                    f"high-priority skills: {', '.join(learning_skills)}."
+                    if learning_matches
+                    else (
+                        "The synthetic student's priorities do not match the proposal's only "
+                        "stated learning outcome, so the portfolio-learning fit is limited."
+                    )
                 ),
                 "evidence_ids": [context_id],
             },

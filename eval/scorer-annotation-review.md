@@ -19,7 +19,7 @@ This report accompanies the v3 annotation sheet. All scenarios are explicitly sy
 | differentiation | 0: 16, 1: 16, 2.5: 16, 5: 16 |
 | feasibility | 0: 8, 1: 24, 2.5: 16, 5: 16 |
 | risk | 0: 8, 1: 16, 2.5: 16, 3: 8, 5: 16 |
-| learning | 1: 32, 2.5: 16, 5: 16 |
+| learning | 1: 16, 2.5: 16, 5: 32 |
 
 ## Rows straightforward to audit
 

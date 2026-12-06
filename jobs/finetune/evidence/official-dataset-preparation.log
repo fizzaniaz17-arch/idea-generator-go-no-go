@@ -1,0 +1,4 @@
+usage: prepare_dataset.py [-h] --input INPUT [--output-dir OUTPUT_DIR]
+                          [--validate-only] [--seed SEED]
+                          [--test-fraction TEST_FRACTION]
+prepare_dataset.py: error: Test split has 0 human-checked examples; at least 60 are required

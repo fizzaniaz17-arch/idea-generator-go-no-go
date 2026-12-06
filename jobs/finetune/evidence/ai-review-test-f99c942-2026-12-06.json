@@ -1,0 +1,190 @@
+{
+  "review_type": "AI-authored annotation audit; not human review",
+  "source": {
+    "repository": "fizzaniaz17-arch/idea-generator-go-no-go",
+    "branch": "member2/scorer-student-annotation",
+    "commit": "f99c94273fd34443624b4c542287bb229a483225",
+    "pre_correction_jsonl_sha256": "880cc9f45bfdac64bb1ecad0eb459971ccf6559cd24a1f168d2d18017755d9be",
+    "corrected_jsonl_sha256": "98c9a39198032f0ce8eb633fd5b3d1ae8acf2cdb26c19c5a6a48ff542a99e3f1",
+    "csv": "jobs/finetune/scorer-annotation.csv",
+    "jsonl": "eval/scorer-labelled-set.jsonl"
+  },
+  "review": {
+    "held_out_ideas_examined": 13,
+    "held_out_examples_examined": 78,
+    "held_out_dimension_labels_examined": 78,
+    "human_checked_before": 0,
+    "human_checked_after": 0,
+    "human_checked_flags_changed": false,
+    "scenario_type": "synthetic_student_scenario",
+    "review_scope": [
+      "Score consistency with the v3 dimension anchor",
+      "Rationale consistency with structured scenario and profile facts",
+      "Citation IDs exist in the example and align with the dimension rationale",
+      "Synthetic claims are not presented as real research or demand evidence"
+    ]
+  },
+  "corrections": [
+    {
+      "example_id": "synthetic-student-bilingual-campus-guide-weak::learning",
+      "idea_id": "synthetic-student-bilingual-campus-guide-weak",
+      "split": "test",
+      "dimension": "learning",
+      "score_before": 1,
+      "score_after": 5,
+      "finding": "The proposed advanced machine learning outcome exactly matches the synthetic profile's advanced machine learning priority; the old score and rationale contradicted the supplied facts."
+    },
+    {
+      "example_id": "synthetic-student-club-expense-reconciliation-weak::learning",
+      "idea_id": "synthetic-student-club-expense-reconciliation-weak",
+      "split": "test",
+      "dimension": "learning",
+      "score_before": 1,
+      "score_after": 5,
+      "finding": "The proposed advanced machine learning outcome exactly matches the synthetic profile's advanced machine learning priority; the old score and rationale contradicted the supplied facts."
+    },
+    {
+      "example_id": "synthetic-student-club-site-security-check-weak::learning",
+      "idea_id": "synthetic-student-club-site-security-check-weak",
+      "split": "test",
+      "dimension": "learning",
+      "score_before": 1,
+      "score_after": 5,
+      "finding": "The proposed advanced machine learning outcome exactly matches the synthetic profile's advanced machine learning priority; the old score and rationale contradicted the supplied facts."
+    },
+    {
+      "example_id": "synthetic-student-surplus-meal-coordination-weak::learning",
+      "idea_id": "synthetic-student-surplus-meal-coordination-weak",
+      "split": "test",
+      "dimension": "learning",
+      "score_before": 1,
+      "score_after": 5,
+      "finding": "The proposed advanced machine learning outcome exactly matches the synthetic profile's advanced machine learning priority; the old score and rationale contradicted the supplied facts."
+    },
+    {
+      "example_id": "synthetic-student-course-team-planning-weak::learning",
+      "idea_id": "synthetic-student-course-team-planning-weak",
+      "split": "train",
+      "dimension": "learning",
+      "score_before": 1,
+      "score_after": 5,
+      "finding": "The proposed advanced machine learning outcome exactly matches the synthetic profile's advanced machine learning priority; the old score and rationale contradicted the supplied facts."
+    },
+    {
+      "example_id": "synthetic-student-accessible-web-checks-weak::learning",
+      "idea_id": "synthetic-student-accessible-web-checks-weak",
+      "split": "train",
+      "dimension": "learning",
+      "score_before": 1,
+      "score_after": 5,
+      "finding": "The proposed advanced machine learning outcome exactly matches the synthetic profile's advanced machine learning priority; the old score and rationale contradicted the supplied facts."
+    },
+    {
+      "example_id": "synthetic-student-dependency-change-explainer-weak::learning",
+      "idea_id": "synthetic-student-dependency-change-explainer-weak",
+      "split": "train",
+      "dimension": "learning",
+      "score_before": 1,
+      "score_after": 5,
+      "finding": "The proposed advanced machine learning outcome exactly matches the synthetic profile's advanced machine learning priority; the old score and rationale contradicted the supplied facts."
+    },
+    {
+      "example_id": "synthetic-student-campus-route-access-weak::learning",
+      "idea_id": "synthetic-student-campus-route-access-weak",
+      "split": "train",
+      "dimension": "learning",
+      "score_before": 1,
+      "score_after": 5,
+      "finding": "The proposed advanced machine learning outcome exactly matches the synthetic profile's advanced machine learning priority; the old score and rationale contradicted the supplied facts."
+    },
+    {
+      "example_id": "synthetic-student-wellbeing-resource-map-weak::learning",
+      "idea_id": "synthetic-student-wellbeing-resource-map-weak",
+      "split": "train",
+      "dimension": "learning",
+      "score_before": 1,
+      "score_after": 5,
+      "finding": "The proposed advanced machine learning outcome exactly matches the synthetic profile's advanced machine learning priority; the old score and rationale contradicted the supplied facts."
+    },
+    {
+      "example_id": "synthetic-student-repair-shop-bookings-weak::learning",
+      "idea_id": "synthetic-student-repair-shop-bookings-weak",
+      "split": "train",
+      "dimension": "learning",
+      "score_before": 1,
+      "score_after": 5,
+      "finding": "The proposed advanced machine learning outcome exactly matches the synthetic profile's advanced machine learning priority; the old score and rationale contradicted the supplied facts."
+    },
+    {
+      "example_id": "synthetic-student-public-transport-feedback-weak::learning",
+      "idea_id": "synthetic-student-public-transport-feedback-weak",
+      "split": "train",
+      "dimension": "learning",
+      "score_before": 1,
+      "score_after": 5,
+      "finding": "The proposed advanced machine learning outcome exactly matches the synthetic profile's advanced machine learning priority; the old score and rationale contradicted the supplied facts."
+    },
+    {
+      "example_id": "synthetic-student-small-farm-irrigation-log-weak::learning",
+      "idea_id": "synthetic-student-small-farm-irrigation-log-weak",
+      "split": "train",
+      "dimension": "learning",
+      "score_before": 1,
+      "score_after": 5,
+      "finding": "The proposed advanced machine learning outcome exactly matches the synthetic profile's advanced machine learning priority; the old score and rationale contradicted the supplied facts."
+    },
+    {
+      "example_id": "synthetic-student-library-seat-status-weak::learning",
+      "idea_id": "synthetic-student-library-seat-status-weak",
+      "split": "train",
+      "dimension": "learning",
+      "score_before": 1,
+      "score_after": 5,
+      "finding": "The proposed advanced machine learning outcome exactly matches the synthetic profile's advanced machine learning priority; the old score and rationale contradicted the supplied facts."
+    },
+    {
+      "example_id": "synthetic-student-internship-application-tracker-weak::learning",
+      "idea_id": "synthetic-student-internship-application-tracker-weak",
+      "split": "train",
+      "dimension": "learning",
+      "score_before": 1,
+      "score_after": 5,
+      "finding": "The proposed advanced machine learning outcome exactly matches the synthetic profile's advanced machine learning priority; the old score and rationale contradicted the supplied facts."
+    },
+    {
+      "example_id": "synthetic-student-lab-equipment-booking-weak::learning",
+      "idea_id": "synthetic-student-lab-equipment-booking-weak",
+      "split": "train",
+      "dimension": "learning",
+      "score_before": 1,
+      "score_after": 5,
+      "finding": "The proposed advanced machine learning outcome exactly matches the synthetic profile's advanced machine learning priority; the old score and rationale contradicted the supplied facts."
+    },
+    {
+      "example_id": "synthetic-student-campus-energy-observations-weak::learning",
+      "idea_id": "synthetic-student-campus-energy-observations-weak",
+      "split": "train",
+      "dimension": "learning",
+      "score_before": 1,
+      "score_after": 5,
+      "finding": "The proposed advanced machine learning outcome exactly matches the synthetic profile's advanced machine learning priority; the old score and rationale contradicted the supplied facts."
+    }
+  ],
+  "ambiguous_test_examples": [
+    {
+      "example_id": "synthetic-student-campus-energy-observations-redundant::learning",
+      "current_score": 1,
+      "note": "Web interface basics is related to the stated user interface design priority, but the single basic outcome may still be limited portfolio value. No AI score change recommended; human judgment requested."
+    },
+    {
+      "example_id": "synthetic-student-internship-application-tracker-redundant::learning",
+      "current_score": 1,
+      "note": "Web interface basics is related to the stated user interface design priority, but the single basic outcome may still be limited portfolio value. No AI score change recommended; human judgment requested."
+    }
+  ],
+  "limitations": [
+    "This semantic review is AI-authored and cannot establish human approval.",
+    "All scenarios and generated signals are synthetic; the audit does not validate real demand or market claims.",
+    "Official preparation/evaluation remains blocked until at least 60 test rows receive genuine human review."
+  ]
+}

@@ -189,6 +189,13 @@ def test_student_scenario_builder_creates_64_six_dimension_scenarios(tmp_path):
     assert all(example["human_checked"] is False for example in examples)
     assert all(example["annotator"] == "Hamza Ahmad" for example in examples)
     assert all(len(example["label"]["reason"]) >= 20 for example in examples)
+    assert all(
+        example["label"]["score"] == 5
+        and "directly match" in example["label"]["reason"]
+        for example in examples
+        if example["scenario_quality"] == "weak"
+        and example["dimension"] == "learning"
+    )
     for idea_id in {example["idea_id"] for example in examples}:
         idea_rows = [example for example in examples if example["idea_id"] == idea_id]
         quality = idea_rows[0]["idea"]["scenario_quality"]

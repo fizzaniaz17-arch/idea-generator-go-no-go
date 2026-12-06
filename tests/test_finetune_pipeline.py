@@ -10,7 +10,7 @@ from jobs.finetune.modeling import (
     parse_prediction,
     resolve_workspace_path,
 )
-from jobs.finetune.train import _idea_split, _load_training_examples
+from jobs.finetune.train import _encode_rows, _idea_split, _load_training_examples
 from jobs.finetune.prepare_dataset import DIMENSIONS, split_by_idea
 
 
@@ -48,6 +48,81 @@ def test_prompt_uses_actual_v3_rubric_and_evidence():
     assert rubric["dimension"] == example["dimension"]
     assert "Score anchors" in prompt
     assert "card-0#c0" in prompt
+
+
+def test_prompt_is_compact_and_independent_of_reference_labels():
+    example = _examples(1)[0]
+    example["idea"].update(
+        {
+            "title": "Small course tool",
+            "direct_competitor_count": 1,
+            "market_saturated": False,
+            "unaddressed_gap": True,
+            "unused_large_field": "x" * 10000,
+        }
+    )
+    example["profile"] = {
+        "hours_per_week": 8,
+        "weeks_available": 10,
+        "team_size": 2,
+        "learning_priorities": ["API design"],
+        "unused_large_field": "y" * 10000,
+    }
+    example["evidence"].append(
+        {
+            "evidence_id": "irrelevant-market-lead",
+            "source_type": "market_reference",
+            "text": "z" * 10000,
+        }
+    )
+
+    prompt = make_prompt(example)
+    example["label"]["score"] = 0
+    example["label"]["reason"] = "Changed reference label"
+    example["label"]["evidence_ids"] = ["different-reference-id"]
+
+    assert prompt == make_prompt(example)
+    assert "Problem 0" in prompt
+    assert "API design" not in prompt
+    assert "unused_large_field" not in prompt
+    assert "irrelevant-market-lead" not in prompt
+    assert "Changed reference label" not in prompt
+    assert len(prompt) < 2000
+
+
+def test_synthetic_demand_prompt_compacts_shared_evidence_id_prefix():
+    example = _examples(1)[0]
+    example["scenario_type"] = "synthetic_student_scenario"
+    example["idea_id"] = "synthetic-idea"
+    example["evidence"] = [
+        {
+            "evidence_id": f"synthetic-idea#demand-{signal}",
+            "text": f"Simulated signal {signal}",
+            "source_type": "synthetic_scenario",
+        }
+        for signal in range(1, 7)
+    ]
+
+    prompt = make_prompt(example)
+
+    assert '"id_prefix":"synthetic-idea#demand-"' in prompt
+    assert '"id_suffixes":["1","2","3","4","5","6"]' in prompt
+
+
+def test_training_rejects_prompt_truncation():
+    class Tokenizer:
+        eos_token = "</s>"
+
+        def __call__(self, text, **kwargs):
+            return {"input_ids": list(range(len(text.split())))}
+
+    with pytest.raises(ValueError, match="configured prompt budget"):
+        _encode_rows(
+            _examples(1),
+            Tokenizer(),
+            max_length=40,
+            max_target_tokens=10,
+        )
 
 
 def test_prediction_parser_accepts_json_and_rejects_malformed_outputs():

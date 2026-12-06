@@ -60,23 +60,31 @@ def _encode_rows(
         prompt_ids = tokenizer(
             make_prompt(row),
             add_special_tokens=True,
-            truncation=True,
-            max_length=max_length - max_target_tokens,
+            truncation=False,
         )["input_ids"]
         target_ids = tokenizer(
             target_json(row) + tokenizer.eos_token,
             add_special_tokens=False,
-            truncation=True,
-            max_length=max_target_tokens,
+            truncation=False,
         )["input_ids"]
+        if len(prompt_ids) > max_length - max_target_tokens:
+            raise ValueError(
+                f"Prompt for {row['example_id']} has {len(prompt_ids)} tokens; "
+                f"the configured prompt budget is {max_length - max_target_tokens}"
+            )
+        if len(target_ids) > max_target_tokens:
+            raise ValueError(
+                f"Target for {row['example_id']} has {len(target_ids)} tokens; "
+                f"the configured target budget is {max_target_tokens}"
+            )
         if not target_ids:
             raise ValueError(f"Empty target for example {row['example_id']}")
         input_ids = prompt_ids + target_ids
         tokenized.append(
             {
-                "input_ids": input_ids[:max_length],
-                "attention_mask": [1] * min(len(input_ids), max_length),
-                "labels": ([-100] * len(prompt_ids) + target_ids)[:max_length],
+                "input_ids": input_ids,
+                "attention_mask": [1] * len(input_ids),
+                "labels": [-100] * len(prompt_ids) + target_ids,
             }
         )
     return tokenized
@@ -355,7 +363,7 @@ def main() -> None:
     parser.add_argument("--validation-fraction", type=float, default=0.01)
     parser.add_argument("--minimum-train-examples", type=int, default=300)
     parser.add_argument("--max-length", type=int, default=512)
-    parser.add_argument("--max-target-tokens", type=int, default=128)
+    parser.add_argument("--max-target-tokens", type=int, default=224)
     parser.add_argument("--gradient-checkpointing", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--lora-rank", type=int, default=8)
     parser.add_argument("--lora-alpha", type=int, default=16)
