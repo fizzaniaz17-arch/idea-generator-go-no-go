@@ -14,6 +14,20 @@ metrics, and limitations are documented in
 The official run used only the training split; evaluation used the exact held-out
 split. The 300/60 thresholds were not lowered.
 
+## Retrieval measurement status (2026-12-06)
+
+The existing 20-query synthetic benchmark still passes its implementation gate
+(Recall@5 1.00, MRR@5 1.00); it is not evidence of quality on the real snapshot.
+Running those synthetic labels against `eval/cards.snapshot.json` now fails
+explicitly because `card_eval_async_team` is absent from that corpus, rather
+than reporting a misleading zero score. The evaluator accepts explicit corpus
+and query paths for a separately reviewed real-corpus set.
+
+No source-derived retrieval review CSV or human-reviewed query set is present
+in either checkout. Consequently, no real-corpus Recall@5/MRR@5 result is
+available. Human-authored or human-approved queries and relevance judgments
+are still required before measuring or claiming retrieval quality.
+
 ## Passed
 
 | Check | Result |

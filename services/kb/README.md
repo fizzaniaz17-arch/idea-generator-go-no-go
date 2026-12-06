@@ -36,3 +36,14 @@ python -m pytest -q eval/retrieval/test_retrieval.py
 The gate requires at least 20 queries and Recall@5 of at least 0.85. Report
 results on a separately labelled, source-derived query set before treating that
 threshold as evidence of production retrieval quality.
+
+The evaluator accepts an explicit corpus and query file, for example:
+
+```powershell
+python -m eval.retrieval.evaluate --cards eval/cards.snapshot.json --queries path/to/reviewed-source-queries.jsonl
+```
+
+Each `relevant_card_ids` value must exist in the selected corpus; the evaluator
+rejects mismatched IDs instead of reporting misleading zero scores. The
+source-derived query file must be independently reviewed before its metrics are
+used as quality evidence.
