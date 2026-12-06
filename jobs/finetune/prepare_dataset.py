@@ -445,6 +445,19 @@ def prepare_dataset(
     minimum_human_checked_test_examples: int = MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES,
     workspace_root: str | Path = PROJECT_ROOT,
 ) -> dict[str, Any]:
+    if minimum_train_examples < MINIMUM_TRAIN_EXAMPLES:
+        raise ValueError(
+            f"minimum_train_examples must be at least {MINIMUM_TRAIN_EXAMPLES}"
+        )
+    if (
+        minimum_human_checked_test_examples
+        < MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES
+    ):
+        raise ValueError(
+            "minimum_human_checked_test_examples must be at least "
+            f"{MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES}"
+        )
+
     input_file = _resolve_workspace_path(input_path, workspace_root, "input_path")
     destination = _resolve_workspace_path(output_dir, workspace_root, "output_dir")
     examples = load_examples(input_file)
