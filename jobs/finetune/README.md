@@ -3,6 +3,24 @@
 The fine-tuning dataset is separate from the retrieval fixtures and verdict examples. Do not
 derive human scores from the heuristic scorer or mark synthetic labels as human-checked.
 
+## Current dataset readiness
+
+The committed student dataset has 384 synthetic records across 64 ideas: 306 training records
+across 51 ideas and 78 held-out records across 13 ideas, with all six dimensions per idea. All 78
+held-out records are human-reviewed and approved; all 306 training records remain unchecked. The
+preparation command honors complete `suggested_split` assignments and uses a deterministic
+idea-grouped 80/20 fallback only when no assignments are present. Partial or conflicting metadata
+is rejected.
+
+The labels and scenarios remain synthetic; human review does not establish real-world demand,
+competitor validation, or market validation. No model training has been run. The available i7-13620H
+laptop has 8 GB RAM and integrated graphics and is suitable for code, tests, and data preparation,
+not LoRA fine-tuning. The code has a CPU mode, but full-precision CPU training of this 1.1B model
+is not practical on 8 GB RAM and is not a substitute for GPU validation. For the next training
+stage, use a modern CUDA GPU with at least 16 GB VRAM for this 1.1B FP16 LoRA setup; target 24 GB
+or more for a 3B model, with the exact requirement confirmed by a peak-memory trial on the selected
+hardware.
+
 Each JSONL row in the scorer dataset has this shape:
 
 ```json
@@ -36,11 +54,13 @@ python jobs/finetune/prepare_dataset.py `
   --output-dir jobs/finetune/prepared
 ```
 
-The command requires at least 300 training examples across all six dimensions, makes a reproducible
-80/20 split by `idea_id`, and requires at least 60 `human_checked` examples in the test split.
-It writes `train.jsonl`, `test.jsonl`, and a `manifest.json` to the output directory. Reviewers
-should inspect the split manifest and labels before training. Input and output paths must resolve
-inside the repository workspace.
+The command requires at least 300 training examples across all six dimensions and at least 60
+`human_checked` examples in the test split. It honors complete, consistent `suggested_split`
+assignments; only datasets with no split assignments use the reproducible 80/20 split by `idea_id`.
+Partial or conflicting assignments fail rather than silently reshuffling the evaluation set. It
+writes `train.jsonl`, `test.jsonl`, and a `manifest.json` to the output directory. Reviewers should
+inspect the split manifest and labels before training. Input and output paths must resolve inside
+the repository workspace.
 
 ## Product Hunt market-reference packet
 
@@ -92,14 +112,18 @@ python -m jobs.finetune.build_student_annotation
 python -m jobs.finetune.build_annotation_sheet
 ```
 
-Outputs:
+Freshly generated outputs (not the persisted, reviewed packet):
 
 - `jobs/finetune/scorer-annotation.csv`: 64 synthetic scenarios × six v3 dimensions (384 labeled
-  rows), attributed to `Hamza Ahmad`; all `human_checked` values remain `false`.
-- `eval/scorer-annotation-review.md`: row-group review triage, score distributions, and missing
-  scenario information.
+  rows), attributed to `Hamza Ahmad`; a newly generated sheet starts with all `human_checked`
+  values `false`.
+- `eval/scorer-annotation-review.md`: generated row-group review triage, score distributions, and
+  missing scenario information.
 - `eval/scorer-annotation.csv`: 64 launched Product Hunt products × six dimensions (384
   blank-label market-reference rows), preserving URLs and provenance.
+
+Do not run the student packet builder over the committed reviewed CSV, JSONL, or review report:
+it regenerates unchecked annotations and would overwrite the persisted human review.
 
 Each student scenario includes synthetic scenario evidence, and where text similarity finds a
 Product Hunt card, it is included as a separately identified market-reference lead. Similarity does
@@ -119,10 +143,10 @@ market-reference sheet in JSONL until its rows have defensible scores, reasons, 
 validates the six v3 dimensions, label range, reason, evidence IDs, evidence source metadata,
 scenario provenance, duplicate IDs, and review flags.
 
-The generated student packet splits 306 rows for training and 78 rows for testing, grouped by
-`idea_id`. None of the 78 test rows has been human-checked. Review the rows marked `test` in
-`jobs/finetune/scorer-annotation.csv`, then set `human_checked=true` only on rows personally reviewed
-and approved. The converter may succeed while preparation correctly remains blocked.
+The committed student packet contains 306 training rows and 78 held-out rows, grouped by `idea_id`.
+All 78 held-out rows have been human-reviewed and approved; none of the 306 training rows is marked
+human-checked. Do not change their scores, rationales, review flags, or split assignments without
+the dataset owner's explicit review.
 
 After at least 60 test rows are genuinely human-checked, prepare the grouped split:
 
@@ -133,22 +157,25 @@ python jobs/finetune/prepare_dataset.py `
 ```
 
 The preparation step requires at least 300 training rows, all six dimensions in both splits, at
-least 60 human-checked test rows, and no idea-ID leakage. Do not run official training or held-out
-evaluation until those checks pass.
+least 60 human-checked test rows, and no idea-ID leakage. These gates are satisfied by the current
+committed dataset after preparing the split; training remains a separate task requiring suitable
+GPU compute.
 
-### Provisional synthetic-only training
+### Provisional synthetic-only training for unchecked datasets
 
-The following optional path prepares only the existing `suggested_split=train` rows. It is for a
-provisional experiment only: it never writes the test examples, does not mark any label reviewed,
-and does not permit official held-out evaluation.
+The following optional path applies only to a separate, entirely unchecked provisional dataset.
+It rejects human-reviewed rows, prepares only existing `suggested_split=train` rows, never writes
+the test examples, and does not permit official held-out evaluation. Do not use it for the current
+reviewed dataset; use the official preparation path above.
 
 ```powershell
 python -m jobs.finetune.prepare_provisional
 ```
 
-This writes `jobs/finetune/prepared/provisional/train.jsonl` and a manifest recording both
-disjoint idea-ID sets. The 78 held-out example labels are not copied. The data are synthetic and
-all `human_checked` values remain false.
+For an eligible provisional input, this writes
+`jobs/finetune/prepared/provisional/train.jsonl` and a manifest recording both disjoint idea-ID
+sets. The held-out example labels are not copied. The data are synthetic and all
+`human_checked` values must remain false.
 
 The 306-row training partition needs a smaller *internal training-validation* fraction to retain
 the trainer's 300-fit-row minimum. The default 10% holds six of 51 training ideas out, leaving only
@@ -167,8 +194,8 @@ python -m jobs.finetune.train `
 ```
 
 This small internal validation set is not the held-out evaluation. Do not compare it as an official
-result. The official evaluator remains blocked until the human-review gate passes; the explicitly
-provisional evaluator below is the only supported way to inspect the synthetic test partition.
+result. The current reviewed dataset uses the official evaluator below; the provisional evaluator
+here applies only to a separate, entirely unchecked synthetic dataset and its AI-review overlay.
 
 For an explicitly provisional comparison on the synthetic held-out set, record the base-model
 result before training, then compare the adapter against that same baseline after training. The

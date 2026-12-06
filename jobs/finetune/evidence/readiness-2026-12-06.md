@@ -1,6 +1,11 @@
 # Scorer fine-tuning implementation and execution status — 2026-12-06
 
-**Pipeline prepared and GPU stack verified. The annotation handoff is now available, but training/evaluation remain blocked because none of its held-out test rows have been human-checked.**
+> Historical snapshot: this report records the annotation state at the earlier handoff SHA
+> `f99c94273fd34443624b4c542287bb229a483225`. Its statements below that the held-out rows were
+> unreviewed were accurate at that point and are superseded by merged PR #63. The current reviewed
+> dataset status is documented in [`../README.md`](../README.md).
+
+**At this historical snapshot, the pipeline and GPU stack were verified, but training/evaluation were blocked because none of the held-out rows had yet been human-checked.**
 
 ## Repository and coordination
 

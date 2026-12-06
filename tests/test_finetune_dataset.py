@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -55,6 +56,110 @@ def test_split_by_idea_is_reproducible_and_has_no_idea_leakage():
     assert test == repeated_test
     assert train_ideas.isdisjoint(test_ideas)
     assert len(train) + len(test) == len(examples)
+
+
+def test_split_by_idea_honors_suggested_splits_and_keeps_dimensions_together():
+    examples = _examples(idea_count=4)
+    expected_train_ideas = {"idea_0", "idea_2"}
+    expected_test_ideas = {"idea_1", "idea_3"}
+    for example in examples:
+        example["suggested_split"] = (
+            "train" if example["idea_id"] in expected_train_ideas else "test"
+        )
+
+    train, test = split_by_idea(examples, seed=13, test_fraction=0.5)
+
+    train_ideas = {example["idea_id"] for example in train}
+    test_ideas = {example["idea_id"] for example in test}
+    assert train_ideas == expected_train_ideas
+    assert test_ideas == expected_test_ideas
+    assert train_ideas.isdisjoint(test_ideas)
+    assert len(train) == len(test) == 12
+    for split, idea_ids in ((train, train_ideas), (test, test_ideas)):
+        for idea_id in idea_ids:
+            idea_rows = [row for row in split if row["idea_id"] == idea_id]
+            assert len(idea_rows) == len(DIMENSIONS)
+            assert {row["dimension"] for row in idea_rows} == set(DIMENSIONS)
+
+
+@pytest.mark.parametrize("partial_scope", ["one_record", "one_idea"])
+def test_split_by_idea_rejects_partial_suggested_split_metadata(partial_scope):
+    examples = _examples(idea_count=3)
+    if partial_scope == "one_record":
+        examples[0]["suggested_split"] = "train"
+    else:
+        for example in examples:
+            if example["idea_id"] == "idea_0":
+                example["suggested_split"] = "train"
+
+    with pytest.raises(ValueError, match="suggested_split metadata must be provided"):
+        split_by_idea(examples)
+
+
+def test_jsonl_validator_rejects_partial_suggested_split_metadata():
+    examples = _examples(idea_count=2)
+    examples[0]["suggested_split"] = "train"
+
+    with pytest.raises(ValueError, match="suggested_split metadata must be provided"):
+        validate_dataset(examples)
+
+
+def test_split_by_idea_rejects_conflicting_suggested_split_for_an_idea():
+    examples = _examples(idea_count=2)
+    for example in examples:
+        example["suggested_split"] = "train"
+    examples[0]["suggested_split"] = "test"
+
+    with pytest.raises(ValueError, match="one suggested split"):
+        split_by_idea(examples)
+
+
+def test_split_by_idea_rejects_invalid_suggested_split():
+    examples = _examples(idea_count=2)
+    for example in examples:
+        example["suggested_split"] = "train"
+    examples[0]["suggested_split"] = "validation"
+
+    with pytest.raises(ValueError, match="suggested_split must be 'train' or 'test'"):
+        split_by_idea(examples)
+
+
+def test_current_approved_dataset_preserves_heldout_review_assignments():
+    dataset_path = (
+        Path(__file__).resolve().parents[1]
+        / "eval"
+        / "scorer-labelled-set.jsonl"
+    )
+    examples = load_examples(dataset_path)
+
+    train, test = split_by_idea(examples, seed=13)
+
+    train_ideas = {example["idea_id"] for example in train}
+    test_ideas = {example["idea_id"] for example in test}
+    assert len(examples) == 384
+    assert len(train) == 306
+    assert len(train_ideas) == 51
+    assert len(test) == 78
+    assert len(test_ideas) == 13
+    assert train_ideas.isdisjoint(test_ideas)
+    assert all(
+        example["suggested_split"] == "train"
+        for example in train
+    )
+    assert all(
+        example["suggested_split"] == "test"
+        for example in test
+    )
+    assert sum(example["human_checked"] is True for example in test) == 78
+    assert sum(example["human_checked"] is True for example in train) == 0
+    for idea_id in train_ideas | test_ideas:
+        idea_rows = [
+            example
+            for example in examples
+            if example["idea_id"] == idea_id
+        ]
+        assert len(idea_rows) == len(DIMENSIONS)
+        assert {example["dimension"] for example in idea_rows} == set(DIMENSIONS)
 
 
 def test_jsonl_validator_checks_complete_dimensions_and_review_status():
