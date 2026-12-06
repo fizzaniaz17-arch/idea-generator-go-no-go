@@ -7,6 +7,7 @@ from jobs.finetune.prepare_dataset import (
     load_examples,
     prepare_dataset,
     split_by_idea,
+    validate_dataset,
 )
 
 
@@ -56,6 +57,25 @@ def test_split_by_idea_is_reproducible_and_has_no_idea_leakage():
     assert len(train) + len(test) == len(examples)
 
 
+def test_jsonl_validator_checks_complete_dimensions_and_review_status():
+    manifest = validate_dataset(_examples(idea_count=3, human_checked=False))
+
+    assert manifest["dataset_examples"] == 18
+    assert manifest["dataset_ideas"] == 3
+    assert manifest["dimensions"] == list(DIMENSIONS)
+    assert manifest["human_checked_examples"] == 0
+
+
+def test_jsonl_validator_rejects_split_conflicts_within_an_idea():
+    examples = _examples(idea_count=2)
+    for example in examples:
+        example["suggested_split"] = "train"
+    examples[0]["suggested_split"] = "test"
+
+    with pytest.raises(ValueError, match="one suggested split"):
+        validate_dataset(examples)
+
+
 def test_prepare_dataset_writes_splits_and_manifest(tmp_path):
     source = tmp_path / "scorer-examples.jsonl"
     output = tmp_path / "prepared"
@@ -102,6 +122,31 @@ def test_loader_rejects_labels_that_cite_missing_evidence(tmp_path):
 
     with pytest.raises(ValueError, match="unknown IDs"):
         load_examples(source)
+
+
+def test_loader_rejects_duplicate_dimension_for_an_idea(tmp_path):
+    source = tmp_path / "scorer-examples.jsonl"
+    examples = _examples(idea_count=1)
+    duplicate = dict(examples[0])
+    duplicate["example_id"] = "another-example-id"
+    _write_jsonl(source, [*examples, duplicate])
+
+    with pytest.raises(ValueError, match="duplicate dimension"):
+        load_examples(source)
+
+
+def test_prepare_dataset_rejects_ideas_missing_any_v3_dimension(tmp_path):
+    source = tmp_path / "scorer-examples.jsonl"
+    _write_jsonl(source, _examples(idea_count=2)[:-1])
+
+    with pytest.raises(ValueError, match="exactly one example for all six dimensions"):
+        prepare_dataset(
+            source,
+            tmp_path / "prepared",
+            minimum_train_examples=1,
+            minimum_human_checked_test_examples=0,
+            workspace_root=tmp_path,
+        )
 
 
 def test_split_keeps_a_training_group_for_large_test_fraction():

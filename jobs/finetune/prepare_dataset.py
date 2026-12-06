@@ -4,6 +4,7 @@ import math
 import random
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
 from pydantic import Field, TypeAdapter, ValidationError
 
@@ -20,6 +21,13 @@ DEFAULT_TEST_FRACTION = 0.2
 DEFAULT_SEED = 42
 MINIMUM_TRAIN_EXAMPLES = 300
 MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES = 60
+SCENARIO_TYPES = {
+    "synthetic_student_scenario",
+    "student_submission",
+    "producthunt_market_reference",
+    "external_market_reference",
+}
+SCENARIO_QUALITIES = {"strong", "weak", "incomplete", "unrealistic", "redundant"}
 TEST_FRACTION_ERROR = "test_fraction must be greater than 0 and less than 1"
 _TEST_FRACTION_ADAPTER = TypeAdapter(
     Annotated[float, Field(gt=0, lt=1, allow_inf_nan=False)]
@@ -71,15 +79,13 @@ def _validate_rubric_version(
 ) -> None:
     version_prefix = f"{dimension}@v"
     version_number = rubric_version.removeprefix(version_prefix)
-    if (
-        not rubric_version.startswith(version_prefix)
-        or not version_number.isdigit()
-        or int(version_number) < 1
-    ):
+    if not rubric_version.startswith(version_prefix) or not version_number.isdigit():
         raise _fail(
             line_number,
             f"'rubric_version' must use the form '{dimension}@v<number>'",
         )
+    if rubric_version != f"{dimension}@v3":
+        raise _fail(line_number, "scorer annotations must use the version-3 rubric")
 
 
 def _validate_evidence(
@@ -103,7 +109,40 @@ def _validate_evidence(
         if normalized_id in evidence_ids:
             raise _fail(line_number, f"duplicate evidence_id '{normalized_id}'")
         evidence_ids.add(normalized_id)
-        evidence.append({"evidence_id": normalized_id, "text": text.strip()})
+        normalized_item = {"evidence_id": normalized_id, "text": text.strip()}
+        provenance_fields = {"source", "source_type", "url"}
+        present_fields = provenance_fields.intersection(item)
+        if present_fields and present_fields != provenance_fields:
+            raise _fail(
+                line_number,
+                f"evidence item {index} must provide source, source_type, and url together",
+            )
+        if present_fields:
+            source = item.get("source")
+            source_type = item.get("source_type")
+            url = item.get("url")
+            if not isinstance(source, str) or not source.strip():
+                raise _fail(line_number, f"evidence item {index} needs a non-empty source")
+            if not isinstance(source_type, str) or source_type not in {
+                "synthetic_scenario",
+                "market_reference",
+                "external_reference",
+            }:
+                raise _fail(line_number, f"evidence item {index} has an invalid source_type")
+            if not isinstance(url, str):
+                raise _fail(line_number, f"evidence item {index} url must be a string")
+            if url:
+                parsed_url = urlsplit(url)
+                if parsed_url.scheme.lower() not in {"http", "https"} or not parsed_url.hostname:
+                    raise _fail(line_number, f"evidence item {index} url must be HTTP(S)")
+            if source_type == "market_reference" and not url:
+                raise _fail(line_number, f"market-reference evidence item {index} needs a URL")
+            normalized_item.update(
+                source=source.strip(),
+                source_type=source_type,
+                url=url,
+            )
+        evidence.append(normalized_item)
     return evidence, evidence_ids
 
 
@@ -168,7 +207,49 @@ def validate_example(payload: Any, line_number: int) -> dict[str, Any]:
     if not isinstance(human_checked, bool):
         raise _fail(line_number, "'human_checked' must be a boolean")
 
-    return {
+    scenario_type = payload.get("scenario_type")
+    if scenario_type is not None:
+        if not isinstance(scenario_type, str) or scenario_type not in SCENARIO_TYPES:
+            raise _fail(line_number, "'scenario_type' is not a supported dataset provenance type")
+        idea_source = idea.get("source")
+        if scenario_type == "synthetic_student_scenario":
+            if (
+                idea.get("scenario_type") != scenario_type
+                or idea_source != "synthetic"
+                or profile.get("persona_origin") != "synthetic"
+            ):
+                raise _fail(
+                    line_number,
+                    "synthetic scenarios must identify synthetic idea and persona provenance",
+                )
+            if not any(item.get("source_type") == "synthetic_scenario" for item in evidence):
+                raise _fail(line_number, "synthetic scenarios need cited synthetic scenario evidence")
+            if not isinstance(payload.get("annotator"), str) or not payload["annotator"].strip():
+                raise _fail(line_number, "synthetic scenarios need a non-empty annotator")
+        elif scenario_type == "producthunt_market_reference":
+            idea_source_type = idea.get("source_type")
+            if (
+                idea_source != "producthunt"
+                or idea_source_type is not None
+                and idea_source_type != "market_reference"
+            ):
+                raise _fail(line_number, "Product Hunt rows must retain market-reference provenance")
+
+    annotator = payload.get("annotator")
+    if annotator is not None and (not isinstance(annotator, str) or not annotator.strip()):
+        raise _fail(line_number, "'annotator' must be a non-empty string when supplied")
+    scenario_quality = payload.get("scenario_quality")
+    if scenario_quality is not None and (
+        not isinstance(scenario_quality, str) or scenario_quality not in SCENARIO_QUALITIES
+    ):
+        raise _fail(line_number, "'scenario_quality' is not a supported scenario label")
+    suggested_split = payload.get("suggested_split")
+    if suggested_split is not None and (
+        not isinstance(suggested_split, str) or suggested_split not in {"train", "test"}
+    ):
+        raise _fail(line_number, "'suggested_split' must be 'train' or 'test'")
+
+    example = {
         "example_id": example_id,
         "idea_id": idea_id,
         "idea": idea,
@@ -179,11 +260,21 @@ def validate_example(payload: Any, line_number: int) -> dict[str, Any]:
         "label": label,
         "human_checked": human_checked,
     }
+    if scenario_type is not None:
+        example["scenario_type"] = scenario_type
+    if annotator is not None:
+        example["annotator"] = annotator.strip()
+    if scenario_quality is not None:
+        example["scenario_quality"] = scenario_quality
+    if suggested_split is not None:
+        example["suggested_split"] = suggested_split
+    return example
 
 
 def load_examples(path: str | Path) -> list[dict[str, Any]]:
     examples: list[dict[str, Any]] = []
     seen_example_ids: set[str] = set()
+    seen_idea_dimensions: set[tuple[str, str]] = set()
     for line_number, line in enumerate(
         Path(path).read_text(encoding="utf-8").splitlines(),
         start=1,
@@ -199,6 +290,13 @@ def load_examples(path: str | Path) -> list[dict[str, Any]]:
         if example_id in seen_example_ids:
             raise _fail(line_number, f"duplicate example_id '{example_id}'")
         seen_example_ids.add(example_id)
+        idea_dimension = (example["idea_id"], example["dimension"])
+        if idea_dimension in seen_idea_dimensions:
+            raise _fail(
+                line_number,
+                f"duplicate dimension '{example['dimension']}' for idea '{example['idea_id']}'",
+            )
+        seen_idea_dimensions.add(idea_dimension)
         examples.append(example)
     return examples
 
@@ -232,6 +330,53 @@ def _dimension_coverage(examples: list[dict[str, Any]]) -> set[str]:
     return {example["dimension"] for example in examples}
 
 
+def validate_dataset(examples: list[dict[str, Any]]) -> dict[str, Any]:
+    if not examples:
+        raise ValueError("Dataset contains no examples")
+    dimensions_by_idea: dict[str, set[str]] = {}
+    splits_by_idea: dict[str, set[str]] = {}
+    for example in examples:
+        dimensions_by_idea.setdefault(example["idea_id"], set()).add(example["dimension"])
+        if example.get("suggested_split") is not None:
+            splits_by_idea.setdefault(example["idea_id"], set()).add(
+                example["suggested_split"],
+            )
+    incomplete_ideas = [
+        idea_id
+        for idea_id, dimensions in dimensions_by_idea.items()
+        if dimensions != set(DIMENSIONS)
+    ]
+    if incomplete_ideas:
+        raise ValueError(
+            "Each idea must have exactly one example for all six dimensions; incomplete idea IDs: "
+            + ", ".join(sorted(incomplete_ideas))
+        )
+    split_conflicts = [
+        idea_id for idea_id, splits in splits_by_idea.items() if len(splits) > 1
+    ]
+    if split_conflicts:
+        raise ValueError(
+            "Each idea must use one suggested split; conflicting idea IDs: "
+            + ", ".join(sorted(split_conflicts))
+        )
+    return {
+        "dataset_examples": len(examples),
+        "dataset_ideas": len(dimensions_by_idea),
+        "dimensions": list(DIMENSIONS),
+        "human_checked_examples": sum(example["human_checked"] is True for example in examples),
+        "scenario_types": sorted(
+            {example.get("scenario_type", "unspecified") for example in examples}
+        ),
+        "suggested_splits": {
+            split: sum(
+                example.get("suggested_split") == split
+                for example in examples
+            )
+            for split in ("train", "test")
+        },
+    }
+
+
 def _write_jsonl(path: Path, examples: list[dict[str, Any]]) -> None:
     content = "".join(
         json.dumps(example, ensure_ascii=False, sort_keys=True) + "\n"
@@ -253,6 +398,7 @@ def prepare_dataset(
     input_file = _resolve_workspace_path(input_path, workspace_root, "input_path")
     destination = _resolve_workspace_path(output_dir, workspace_root, "output_dir")
     examples = load_examples(input_file)
+    validate_dataset(examples)
     missing_dimensions = set(DIMENSIONS) - _dimension_coverage(examples)
     if missing_dimensions:
         raise ValueError(
@@ -295,6 +441,12 @@ def prepare_dataset(
         "test_examples": len(test),
         "test_ideas": len({example["idea_id"] for example in test}),
         "human_checked_test_examples": human_checked_test,
+        "scenario_types": sorted(
+            {
+                example.get("scenario_type", "unspecified")
+                for example in examples
+            }
+        ),
         "dimensions": list(DIMENSIONS),
         "minimum_train_examples": minimum_train_examples,
         "minimum_human_checked_test_examples": minimum_human_checked_test_examples,
@@ -323,11 +475,27 @@ def main() -> None:
         description="Validate and split human-scored examples by idea."
     )
     parser.add_argument("--input", type=Path, required=True, help="Scorer examples in JSONL format")
-    parser.add_argument("--output-dir", type=Path, required=True, help="Directory for split files")
+    parser.add_argument("--output-dir", type=Path, help="Directory for split files")
+    parser.add_argument(
+        "--validate-only",
+        action="store_true",
+        help="Validate JSONL structure and provenance without requiring human-review thresholds",
+    )
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--test-fraction", type=float, default=DEFAULT_TEST_FRACTION)
     arguments = parser.parse_args()
     try:
+        if arguments.validate_only:
+            input_file = _resolve_workspace_path(
+                arguments.input,
+                PROJECT_ROOT,
+                "input_path",
+            )
+            manifest = validate_dataset(load_examples(input_file))
+            print(json.dumps(manifest, indent=2, sort_keys=True))
+            return
+        if arguments.output_dir is None:
+            parser.error("--output-dir is required unless --validate-only is set")
         manifest = prepare_dataset(
             arguments.input,
             arguments.output_dir,

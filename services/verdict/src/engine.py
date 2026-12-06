@@ -68,8 +68,9 @@ class VerdictEngine:
 
     def evaluate(self, data):
         self._validate_input(data)
-        goal = data.get("profile_goal", "portfolio")
-        weights = self._weights(data.get("weights") or PRESETS.get(goal, PRESETS["portfolio"]))
+        goal = data.get("profile_goal")
+        default_weights = PRESETS.get(goal) or {dimension: 1 for dimension in DIMENSIONS}
+        weights = self._weights(data.get("weights") or default_weights)
         thresholds = self._thresholds(data.get("thresholds") or CONFIGURED_THRESHOLDS)
         scores = {item["dimension"]: item for item in data["scores"]}
         gates = self._gates(data, scores)
@@ -99,7 +100,7 @@ class VerdictEngine:
             "versions": {
                 "engine": "m11@v1",
                 "rubrics": data.get("rubric_version", "r5"),
-                "profile_weights": f"{goal}@v1",
+                "profile_weights": f"{goal or 'balanced'}@v1",
             },
         }
 
@@ -131,7 +132,10 @@ class VerdictEngine:
                 raise ValueError(f"Confidence for {item['dimension']} must be between 0 and 1")
         if data["source_count"] < 0 or data["platform_count"] < 0:
             raise ValueError("Evidence counts cannot be negative")
-        if data["estimated_hours"] < 0 or data["available_hours"] < 0:
+        if any(
+            value is not None and value < 0
+            for value in (data["estimated_hours"], data["available_hours"])
+        ):
             raise ValueError("Hour estimates cannot be negative")
 
     @staticmethod
@@ -170,9 +174,13 @@ class VerdictEngine:
         differentiation = float(scores["differentiation"]["score"])
         duplicate = data.get("duplicate")
         duplicate_detected = bool(duplicate and duplicate.get("detected", True))
+        if data["estimated_hours"] is None or data["available_hours"] is None:
+            feasibility = "unknown"
+        else:
+            feasibility = "pass" if data["estimated_hours"] <= data["available_hours"] else "fail"
         return {
             "evidence": "pass" if data["source_count"] >= 3 and data["platform_count"] >= 2 else "fail",
-            "feasibility": "pass" if data["estimated_hours"] <= data["available_hours"] else "fail",
+            "feasibility": feasibility,
             "risk": "fail" if data.get("risk_blocker") else "pass",
             "duplicate": "fail" if duplicate_detected and differentiation < 3 else "pass",
         }
@@ -190,6 +198,11 @@ class VerdictEngine:
             reasons["feasibility"] = (
                 f"Estimated work exceeds available time by {gap:g} hours."
             )
+        elif gates["feasibility"] == "unknown":
+            reasons["feasibility"] = (
+                "Provide both a build-hour estimate and the student's available hours "
+                "before assessing feasibility."
+            )
         if gates["risk"] == "fail":
             reasons["risk"] = str(data["risk_blocker"])
         if gates["duplicate"] == "fail":
@@ -199,7 +212,7 @@ class VerdictEngine:
 
     @staticmethod
     def _verdict(gates, scores, score, confidence, thresholds):
-        if gates["evidence"] != "pass":
+        if gates["evidence"] != "pass" or gates["feasibility"] == "unknown":
             return "INSUFFICIENT_EVIDENCE"
         if gates["feasibility"] != "pass" or gates["risk"] != "pass" or gates["duplicate"] != "pass":
             return "NO-GO"
@@ -256,7 +269,10 @@ class VerdictEngine:
         )
 
     def what_if_options(self, data, weights=None, thresholds=None):
-        weights = weights or self._weights(data.get("weights") or PRESETS.get(data.get("profile_goal"), PRESETS["portfolio"]))
+        default_weights = PRESETS.get(data.get("profile_goal")) or {
+            dimension: 1 for dimension in DIMENSIONS
+        }
+        weights = weights or self._weights(data.get("weights") or default_weights)
         thresholds = thresholds or self._thresholds(data.get("thresholds") or DEFAULT_THRESHOLDS)
         current = self._verdict_for(data, weights, thresholds)
         if current == "GO":

@@ -63,7 +63,7 @@
     .score strong{display:block;font-size:11px;text-transform:capitalize;color:#52647a}.score span{font-size:20px;font-weight:800;color:#243f80}
     .gate-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:13px 0}
     .gate{padding:9px 10px;background:#f5f8fb;border:1px solid #edf1f5;border-radius:8px;font-size:12px;font-weight:650}
-    .pass{color:#176a3a}.fail{color:#a3222c}
+    .pass{color:#176a3a}.fail{color:#a3222c}.gate.unknown{color:#64758b;background:#f3f5f8}
     .evidence{border-left:3px solid #63bcae;padding:10px 12px;margin:9px 0;background:#f3faf9;border-radius:0 8px 8px 0;font-size:13px}
     .evidence a{color:#2456d6;font-weight:650}.evidence small{display:block;color:var(--muted);margin-top:5px}
     .trace{max-height:250px;overflow:auto;background:#14243a;color:#c9f3e5;border:1px solid #263e58;border-radius:10px;padding:13px;font:12px/1.6 Consolas,monospace;white-space:pre-wrap}
@@ -120,17 +120,29 @@
         </section>
         <section class="panel">
           <h2>Student profile</h2>
-          <p class="panel-intro">A few details help tailor ideas to your time, team, and goals.</p>
+          <p class="panel-intro">Only entered details are used; leave anything unknown blank.</p>
+          <div class="field"><label for="studentName">Student name</label><input id="studentName" autocomplete="name"></div>
+          <div class="field"><label for="degree">Degree</label><input id="degree" placeholder="Software Engineering"></div>
+          <div class="field"><label for="university">University</label><input id="university" placeholder="FAST-NUCES"></div>
+          <div class="field"><label for="campus">Campus</label><input id="campus" placeholder="Islamabad Campus"></div>
+          <button id="fillConfirmedProfile" class="secondary" type="button">Fill Hamza's confirmed identity</button>
           <div class="field"><label for="skills">Skills (comma separated)</label><input id="skills" placeholder="Python, React"></div>
+          <div class="field"><label for="skillLevels">Skill levels (optional)</label><input id="skillLevels" placeholder="Python: beginner, React: intermediate"></div>
+          <div class="field"><label for="learningPriorities">Learning priorities</label><input id="learningPriorities" placeholder="API design, testing"></div>
+          <div class="field"><label for="careerPriorities">Career priorities for this project</label><input id="careerPriorities" placeholder="Optional"></div>
           <div class="inline">
-            <div class="field"><label for="hours">Hours / week</label><input id="hours" type="number" min="1" max="168" value="10"></div>
-            <div class="field"><label for="weeks">Weeks</label><input id="weeks" type="number" min="1" max="52" value="12"></div>
+            <div class="field"><label for="hours">Hours / week</label><input id="hours" type="number" min="1" max="168"></div>
+            <div class="field"><label for="weeks">Weeks available</label><input id="weeks" type="number" min="1" max="52"></div>
           </div>
           <div class="inline">
-            <div class="field"><label for="team">Team size</label><input id="team" type="number" min="1" max="20" value="1"></div>
-            <div class="field"><label for="compute">Compute</label><select id="compute"><option>laptop</option><option>free_gpu</option><option>paid</option></select></div>
+            <div class="field"><label for="team">Team size</label><input id="team" type="number" min="1" max="20"></div>
+            <div class="field"><label for="compute">Compute</label><select id="compute"><option value="">Not provided</option><option>laptop</option><option>free_gpu</option><option>paid</option></select></div>
           </div>
-          <div class="field"><label for="goal">Goal</label><select id="goal"><option value="startup">Startup</option><option value="portfolio">Portfolio</option><option value="course_project" selected>Course project</option></select></div>
+          <div class="inline">
+            <div class="field"><label for="goal">Project goal</label><select id="goal"><option value="">Not provided</option><option value="startup">Startup</option><option value="portfolio">Portfolio</option><option value="course_project">Course project</option></select></div>
+            <div class="field"><label for="projectBudget">Project budget (USD)</label><input id="projectBudget" type="number" min="0" max="100000" step="1"></div>
+          </div>
+          <div class="field"><label for="technology">Available technology (comma separated)</label><input id="technology" placeholder="Laptop, Python, free hosting"></div>
           <div class="field"><label for="interests">Interests (comma separated)</label><input id="interests" placeholder="Education, devtools"></div>
           <button id="saveProfile" type="button">Save profile</button>
         </section>
@@ -217,6 +229,24 @@ import { readRunEvents } from "/run-stream.mjs";
   function words(value) {
     return value.split(",").map((part) => part.trim()).filter(Boolean);
   }
+  function optionalText(id) {
+    return $(id).value.trim() || null;
+  }
+  function optionalNumber(id) {
+    const value = $(id).value.trim();
+    return value ? Number(value) : null;
+  }
+  function skillLevels(value) {
+    const levels = {};
+    for (const entry of value.split(",").map((part) => part.trim()).filter(Boolean)) {
+      const [skill, level, ...extra] = entry.split(":").map((part) => part.trim());
+      if (!skill || !level || extra.length || !["beginner", "intermediate", "advanced"].includes(level.toLowerCase())) {
+        throw new Error("Enter skill levels like Python: beginner, React: intermediate.");
+      }
+      levels[skill] = level.toLowerCase();
+    }
+    return levels;
+  }
   function el(tag, text, className) {
     const item = document.createElement(tag);
     if (text !== undefined) item.textContent = text;
@@ -242,23 +272,42 @@ import { readRunEvents } from "/run-stream.mjs";
   }
   async function loadProfile() {
     const profile = await api("/profile");
-    $("skills").value = profile.skills.join(", ");
-    $("hours").value = profile.hours_per_week;
-    $("weeks").value = profile.weeks_available;
-    $("team").value = profile.team_size;
-    $("compute").value = profile.compute;
-    $("goal").value = profile.goal;
-    $("interests").value = profile.interests.join(", ");
+    $("studentName").value = profile.name || "";
+    $("degree").value = profile.degree || "";
+    $("university").value = profile.university || "";
+    $("campus").value = profile.campus || "";
+    $("skills").value = (profile.skills || []).join(", ");
+    $("skillLevels").value = Object.entries(profile.skill_levels || {})
+      .map(([skill, level]) => `${skill}: ${level}`).join(", ");
+    $("learningPriorities").value = (profile.learning_priorities || []).join(", ");
+    $("careerPriorities").value = (profile.career_priorities || []).join(", ");
+    $("hours").value = profile.hours_per_week ?? "";
+    $("weeks").value = profile.weeks_available ?? "";
+    $("team").value = profile.team_size ?? "";
+    $("compute").value = profile.compute || "";
+    $("goal").value = profile.goal || "";
+    $("projectBudget").value = profile.project_budget_usd ?? "";
+    $("technology").value = (profile.available_technology || []).join(", ");
+    $("interests").value = (profile.interests || []).join(", ");
   }
   async function saveProfile() {
     await api("/profile", "PUT", {
       user_id: state.userId,
+      name: optionalText("studentName"),
+      degree: optionalText("degree"),
+      university: optionalText("university"),
+      campus: optionalText("campus"),
       skills: words($("skills").value),
-      hours_per_week: Number($("hours").value),
-      weeks_available: Number($("weeks").value),
-      team_size: Number($("team").value),
-      compute: $("compute").value,
-      goal: $("goal").value,
+      skill_levels: skillLevels($("skillLevels").value),
+      learning_priorities: words($("learningPriorities").value),
+      career_priorities: words($("careerPriorities").value),
+      hours_per_week: optionalNumber("hours"),
+      weeks_available: optionalNumber("weeks"),
+      team_size: optionalNumber("team"),
+      compute: optionalText("compute"),
+      goal: optionalText("goal"),
+      project_budget_usd: optionalNumber("projectBudget"),
+      available_technology: words($("technology").value),
       interests: words($("interests").value),
     });
     show("Profile saved. New runs will use these settings.", "success");
@@ -355,7 +404,8 @@ import { readRunEvents } from "/run-stream.mjs";
     card.append(el("p", `Score ${verdict.score}/100 · confidence ${verdict.confidence} · ${verdict.stability}`, "muted"));
     const gates = el("div", undefined, "gate-list");
     for (const [name, status] of Object.entries(verdict.gates)) {
-      gates.append(el("div", `${name}: ${status.toUpperCase()}`, `gate ${status === "pass" ? "pass" : "fail"}`));
+      const stateClass = status === "pass" || status === "fail" ? status : "unknown";
+      gates.append(el("div", `${name}: ${status.toUpperCase()}`, `gate ${stateClass}`));
     }
     card.append(gates);
     if (verdict.gate_reasons && Object.keys(verdict.gate_reasons).length) {
@@ -529,6 +579,13 @@ import { readRunEvents } from "/run-stream.mjs";
     localStorage.removeItem("ideaToken");
     localStorage.removeItem("ideaUser");
     show("Signed out.");
+  });
+  $("fillConfirmedProfile").addEventListener("click", () => {
+    $("studentName").value = "Hamza Ahmad";
+    $("degree").value = "Software Engineering";
+    $("university").value = "FAST-NUCES";
+    $("campus").value = "Islamabad Campus";
+    show("Confirmed identity filled. Add any personal project details you choose, then save the profile.", "success");
   });
   $("saveProfile").addEventListener("click", () => withErrors(saveProfile));
   $("discover").addEventListener("click", () => withErrors(discover));

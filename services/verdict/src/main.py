@@ -12,12 +12,12 @@ engine = VerdictEngine()
 class VerdictInput(BaseModel):
     idea_id: str
     version: int = 1
-    profile_goal: Literal["startup", "portfolio", "course_project"] = "portfolio"
+    profile_goal: Literal["startup", "portfolio", "course_project"] | None = None
     scores: list[DimensionScore]
     source_count: int
     platform_count: int
-    estimated_hours: float
-    available_hours: float
+    estimated_hours: float | None = None
+    available_hours: float | None = None
     duplicate: dict | None = None
     risk_blocker: str | None = None
     weights: dict[str, float] | None = None
