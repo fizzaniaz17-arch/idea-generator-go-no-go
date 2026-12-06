@@ -312,13 +312,55 @@ def split_by_idea(
     if len(idea_ids) < 2:
         raise ValueError("at least two distinct idea_id values are required for a split")
 
-    random.Random(seed).shuffle(idea_ids)
-    test_idea_count = min(
-        len(idea_ids) - 1,
-        max(1, math.ceil(len(idea_ids) * test_fraction)),
-    )
-    test_idea_ids = set(idea_ids[:test_idea_count])
-    train = [example for example in examples if example["idea_id"] not in test_idea_ids]
+    suggested_splits = [
+        example.get("suggested_split")
+        for example in examples
+    ]
+    has_suggested_splits = any(split is not None for split in suggested_splits)
+    if has_suggested_splits:
+        if any(split is None for split in suggested_splits):
+            raise ValueError(
+                "suggested_split metadata must be provided for every example or omitted entirely"
+            )
+        invalid_splits = [
+            split
+            for split in suggested_splits
+            if not isinstance(split, str) or split not in {"train", "test"}
+        ]
+        if invalid_splits:
+            raise ValueError("suggested_split must be 'train' or 'test'")
+
+        splits_by_idea: dict[str, set[str]] = {}
+        for example in examples:
+            splits_by_idea.setdefault(example["idea_id"], set()).add(
+                example["suggested_split"],
+            )
+        conflicting_ideas = sorted(
+            idea_id
+            for idea_id, splits in splits_by_idea.items()
+            if len(splits) != 1
+        )
+        if conflicting_ideas:
+            raise ValueError(
+                "Each idea must use one suggested split; conflicting idea IDs: "
+                + ", ".join(conflicting_ideas)
+            )
+        test_idea_ids = {
+            idea_id
+            for idea_id, splits in splits_by_idea.items()
+            if next(iter(splits)) == "test"
+        }
+        train_idea_ids = set(idea_ids) - test_idea_ids
+    else:
+        random.Random(seed).shuffle(idea_ids)
+        test_idea_count = min(
+            len(idea_ids) - 1,
+            max(1, math.ceil(len(idea_ids) * test_fraction)),
+        )
+        test_idea_ids = set(idea_ids[:test_idea_count])
+        train_idea_ids = set(idea_ids) - test_idea_ids
+
+    train = [example for example in examples if example["idea_id"] in train_idea_ids]
     test = [example for example in examples if example["idea_id"] in test_idea_ids]
     return (
         sorted(train, key=lambda row: (row["idea_id"], row["dimension"], row["example_id"])),
@@ -333,6 +375,14 @@ def _dimension_coverage(examples: list[dict[str, Any]]) -> set[str]:
 def validate_dataset(examples: list[dict[str, Any]]) -> dict[str, Any]:
     if not examples:
         raise ValueError("Dataset contains no examples")
+    suggested_split_count = sum(
+        example.get("suggested_split") is not None
+        for example in examples
+    )
+    if 0 < suggested_split_count < len(examples):
+        raise ValueError(
+            "suggested_split metadata must be provided for every example or omitted entirely"
+        )
     dimensions_by_idea: dict[str, set[str]] = {}
     splits_by_idea: dict[str, set[str]] = {}
     for example in examples:
@@ -438,8 +488,10 @@ def prepare_dataset(
         "dataset_ideas": len({example["idea_id"] for example in examples}),
         "train_examples": len(train),
         "train_ideas": len({example["idea_id"] for example in train}),
+        "train_idea_ids": sorted({example["idea_id"] for example in train}),
         "test_examples": len(test),
         "test_ideas": len({example["idea_id"] for example in test}),
+        "test_idea_ids": sorted({example["idea_id"] for example in test}),
         "human_checked_test_examples": human_checked_test,
         "scenario_types": sorted(
             {
