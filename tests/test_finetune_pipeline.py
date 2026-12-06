@@ -1,9 +1,12 @@
 import hashlib
 import json
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from jobs.finetune import train as training
 from jobs.finetune import evaluate as evaluation
 from jobs.finetune.evaluate import _metrics
 from jobs.finetune.modeling import (
@@ -17,7 +20,6 @@ from jobs.finetune.train import (
     _encode_rows,
     _idea_split,
     _load_training_examples,
-    _train,
 )
 from jobs.finetune.prepare_dataset import (
     DIMENSIONS,
@@ -235,9 +237,11 @@ def test_training_loader_rejects_test_split(tmp_path):
         _load_training_examples(test_file, workspace_root=tmp_path)
 
 
-def test_training_rejects_cli_minimum_below_official_floor():
+def test_training_rejects_programmatic_minimum_below_300():
     with pytest.raises(ValueError, match="minimum_train_examples must be at least 300"):
-        _train(type("Arguments", (), {"minimum_train_examples": MINIMUM_TRAIN_EXAMPLES - 1})())
+        training._train(
+            SimpleNamespace(minimum_train_examples=MINIMUM_TRAIN_EXAMPLES - 1)
+        )
 
 
 def test_workspace_paths_reject_traversal(tmp_path):
@@ -377,7 +381,7 @@ def test_evaluation_excludes_unreviewed_rows(tmp_path, monkeypatch):
     assert report["unchecked_test_rows_excluded"] == 1
 
 
-def test_evaluation_rejects_cli_minimum_below_official_floor(tmp_path):
+def test_evaluation_rejects_programmatic_minimum_below_60(tmp_path):
     with pytest.raises(ValueError, match="minimum_human_checked must be at least 60"):
         evaluation.evaluate(
             tmp_path / "does-not-need-to-exist.jsonl",
@@ -492,6 +496,32 @@ def test_official_adapter_provenance_binds_data_split_and_adapter_hash(tmp_path)
             model_revision=model_revision,
             workspace_root=tmp_path,
         )
+
+
+def test_evaluation_cli_rejects_threshold_below_60(monkeypatch):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["evaluate", "--minimum-human-checked", "59"],
+    )
+
+    with pytest.raises(SystemExit) as error:
+        evaluation.main()
+
+    assert error.value.code == 2
+
+
+def test_training_cli_rejects_minimum_below_300(monkeypatch):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["train", "--minimum-train-examples", "299"],
+    )
+
+    with pytest.raises(SystemExit) as error:
+        training.main()
+
+    assert error.value.code == 2
 
 
 def test_evaluation_metrics_include_dimension_scores_and_real_evidence_rate():
