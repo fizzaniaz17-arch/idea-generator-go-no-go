@@ -11,15 +11,18 @@ must not be described as representative real-user retrieval quality.
 
 The candidates are actual records returned from `eval/cards.snapshot.json`.
 The adjacent manifest records corpus/query SHA-256 hashes, counts, and source
-distribution. At Hamza Ahmad's request, Copilot has now assigned AI-assisted
-labels using the captured source names, summaries, and text. The CSV reviewer
-field is `Hamza Ahmad`; the rationales, manifest, and AI-use log disclose that
-the judgments were AI-assisted and based on the snapshot. The user reports
-faculty permission for this agent-assisted review. Live page content was not
-verified: requests for the nine grade-2 Product Hunt URLs returned HTTP 403, a
-browser check of Tuckmark showed a Cloudflare security challenge, and the 33
-grade-1 URLs were not individually fetched. Do not describe the ratings as
-independent human verification.
+distribution. Copilot initially assigned AI-assisted labels using the captured
+source names, summaries, and text. As of 2026-12-07, the user has explicitly
+approved 42 decisions; the other 58 labels remain AI-assisted and unapproved.
+The CSV reviewer field is `Hamza Ahmad` for all rows, but that attribution does
+not establish that every row was human-reviewed. The manifest and AI-use log
+record the distinction. Strict validation checks structural completeness, not
+human approval. The user reports faculty permission for this agent-assisted
+review. Live page content was not verified: requests for the nine grade-2
+Product Hunt URLs returned HTTP 403, a browser check of Tuckmark showed a
+Cloudflare security challenge, and the 33 grade-1 URLs were not individually
+fetched. Do not describe the 58 remaining AI-assisted ratings as human
+verification.
 
 The project owner should still decide whether these existing fixture queries
 are suitable for the intended search task. Their suitability was not
@@ -38,9 +41,25 @@ benchmark.
 
 Do not copy a synthetic fixture label into this CSV. If the captured source text
 is insufficient to judge, leave the label blank and note the blocker; do not
-guess. If the instructor requires human confirmation of AI-assisted ratings,
-Hamza should verify the source URLs and update the labels before claiming human
-review.
+guess. If independent live-source confirmation is required for the 58
+unapproved labels, Hamza should verify the source URLs before claiming those
+items as reviewed.
+
+## Provisional batch screening
+
+`batch-screening-assessments.jsonl` retains the provisional assessments first
+prepared for 94 candidates when six manual decisions had been approved. The
+derived provisional CSV, summary, and shortlist are regenerated against the
+current review CSV and include only the 58 AI-assisted, unapproved candidates;
+assessments corresponding to the 42 explicitly approved decisions are omitted
+from those current outputs. All 58 remaining candidates currently screen as
+obvious mismatches (provisional score 0), so the ambiguous/promising human
+shortlist is empty. This remains an automated screen, not human verification.
+Regenerate derived outputs with `python -m eval.retrieval.screen_review
+--force`; the flag only replaces its three derived output CSVs. The source
+assessment JSONL and original review CSV are not changed by the screening
+command. Do not copy screening recommendations into `real-corpus-review.csv`
+without explicit approval.
 
 ## Reviewer steps
 
@@ -95,7 +114,11 @@ python -m eval.retrieval.score_review --csv eval/retrieval/real-corpus-review.cs
 ```
 
 The scoring command reports macro Precision@K and graded nDCG@K over the
-reviewed retrieval window (`2^grade - 1` gains). It does not report Recall@K:
-judging only the returned top five does not identify relevant sources elsewhere
-in the 1,500-card corpus. Recall requires a separate exhaustive relevant-source
-ground truth for every query.
+reviewed retrieval window (`2^grade - 1` gains). It also reports metrics only
+for queries whose entire top-K window has explicit human decisions; these
+partial-sample metrics are clearly scoped and are not a representative
+benchmark. Overall metrics include both human-approved and AI-assisted labels
+and must be described as mixed-label pilot results. It does not report
+Recall@K: judging only the returned top five does not identify relevant sources
+elsewhere in the 1,500-card corpus. Recall requires a separate exhaustive
+relevant-source ground truth for every query.

@@ -1,0 +1,19 @@
+query_id,query_text,category,provisional_score,candidate_count
+fixture-q001,async standup remote teams,obvious_mismatch,0,4
+fixture-q003,campus food surplus meals,obvious_mismatch,0,3
+fixture-q004,dependency license compliance,obvious_mismatch,0,5
+fixture-q005,screen reader accessibility testing,obvious_mismatch,0,2
+fixture-q006,carbon emissions build pipeline scheduler,obvious_mismatch,0,4
+fixture-q007,clinic appointment waitlist no shows,obvious_mismatch,0,4
+fixture-q008,teacher curriculum lesson plans,obvious_mismatch,0,5
+fixture-q009,duplicate invoice anomaly small business,obvious_mismatch,0,2
+fixture-q010,soil moisture irrigation small farms,obvious_mismatch,0,4
+fixture-q011,nonprofit volunteer shift scheduling,obvious_mismatch,0,3
+fixture-q012,language learner pronunciation feedback,obvious_mismatch,0,3
+fixture-q013,indie game beta bug triage,obvious_mismatch,0,4
+fixture-q014,idle cloud GPU cost monitoring,obvious_mismatch,0,3
+fixture-q015,research paper literature reading group,obvious_mismatch,0,1
+fixture-q016,ecommerce return shipping logistics,obvious_mismatch,0,3
+fixture-q018,municipal citizen pothole reports repair,obvious_mismatch,0,4
+fixture-q019,multilingual museum audio guide translation,obvious_mismatch,0,1
+fixture-q020,food bank expiry inventory alerts,obvious_mismatch,0,3

@@ -154,6 +154,11 @@ member2/kubernetes-cicd
 - [ ] Test malformed JSON, unknown evidence IDs, low evidence, timeout and fallback behavior using recorded model responses.
 - [ ] Integrate scoring results with Member 1's verdict contract; only M11 decides Go/Pivot/No-Go.
 
+The scorer and fine-tuning dataset use six rubric dimensions:
+`demand_pain`, `competition`, `differentiation`, `feasibility`, `risk`, and
+`learning`. The four scorer groups above are an implementation work breakdown,
+not the number of score dimensions.
+
 ### Exit criteria
 
 - Six rubrics and scorer output schemas are versioned and tested.

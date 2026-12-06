@@ -13,7 +13,7 @@ have `human_checked=true`; all 306 training rows remain unchecked. Human
 review confirms the annotations, not real-world market demand or validation.
 The source JSONL and canonical training CSV were checked for matching records
 and review/split values during this laptop inspection.
-The source JSONL SHA-256 is
+The source JSONL SHA-256 recorded with the official run was
 `d7fd266e99757ebabc5eeb132fb3f9242d0f3dbfd13c97a159bab4418c904389`.
 The isolated branch's generated `train.jsonl`, `test.jsonl`, and manifest
 reproduce the assigned split exactly: 306/78 records, 51/13 ideas, 0/306 and
@@ -209,3 +209,112 @@ not establish real-world generalization; semantic overlap between quality
 variants of related ideas was not separately audited. The report includes
 per-dimension metrics and all comparison deltas; no metrics were tuned or
 fabricated.
+
+## Retrieval review and final local checks (2026-12-07)
+
+The current branch is
+`review/manual-retrieval-progress-2026-12-07` at
+`d756e1025ac76d5d70ed4ad26a3d5bdea8b1e1aa`. The retrieval review CSV contains
+100 populated labels: 42 explicitly approved by the user and 58 still
+AI-assisted and unapproved. The overall score distribution is 57/42/1 for
+0/1/2. Strict validation reports 100 completed labels and 20 queries, which
+confirms structural completeness only; it does not establish human review.
+The CSV differs from the committed baseline in 36 rows, with 64 unchanged.
+
+The mixed-label real-corpus scoring run reports macro Precision@5 0.43 and
+macro nDCG@5 0.7565; two queries have no relevant candidate in the retrieved
+top five. Recall@5 is not computed because these labels do not establish
+exhaustive corpus ground truth. The synthetic evaluator separately reports
+Recall@5 1.0 and MRR@5 1.0 over its 20 fixture queries; this is not evidence of
+real-corpus quality.
+
+On the project virtual environment, `python -m pytest -q` passed 272 tests with
+one existing Starlette deprecation warning, and `python -m ruff check .` passed
+with Ruff 0.8.4. The UI suite passed all 9 tests after installing the locked
+Playwright dependency. Docker Compose configuration validation passed; Docker
+image builds were not run because the Docker daemon was unavailable. These are
+local checks and do not replace CI.
+
+The prepared training artifacts are present locally and are included in the
+submission archive. The current tracked source JSONL hashes to
+`61c7f1a3e9bf7a0c46f71db68092bf1c2bf013ebdaf08b57dea1e3e5c8f6e0c7`, which
+differs byte-for-byte from the source hash recorded with the official run.
+However, all 384 current source records exactly match the combined 306/78
+prepared train/test records, and the prepared test JSONL hash matches the
+recorded value. The `jobs/finetune/runs/` directory is absent from this
+checkout, so the adapter and saved evaluation report hashes could not be
+rechecked or included; the model-run metrics above remain documented historical
+evidence, not a newly reproduced run.
+
+## Completion-branch verification and acceptance status (2026-12-07)
+
+This addendum supersedes the earlier branch-local test and review counts above.
+The dedicated branch is `completion/verified-handoff-2026-12-07`, based on the
+remote review branch. Its retrieval CSV contains 42 explicit user approvals
+and 58 AI-assisted, unapproved labels. The strict validator reports 100
+structurally complete labels across 20 queries; this is not evidence that all
+100 were reviewed by a person. The automated screening output contains only
+the 58 unapproved candidates (all categorized `obvious_mismatch`); its
+ambiguous/promising shortlist is empty. These outputs are provisional
+recommendations, not manual decisions.
+The historical `batch-screening-assessments.jsonl` input still contains 94
+machine assessments, including entries for 36 candidates later explicitly
+approved by the user. The generator filters all 42 human-approved rows from
+the current provisional CSV, summary, and shortlist; the historical input is
+not itself a record of human decisions.
+
+The prepared split was independently rechecked: 384 source records match the
+combined 306 training and 78 test records exactly; 51 and 13 distinct ideas
+respectively have no overlap. The prepared test file still hashes to
+`0513dabc9693244ebbc42d2b82d9f8377a3333cb8d46eb024100c485e521d3be`.
+This exact record/split match supports the content and split claims, but does
+not erase the byte-level source-hash discrepancy or independently establish
+which source bytes were used during the historical run. The missing adapter,
+training configuration, provenance, saved evaluation JSON, and run logs mean
+the original model run cannot be reproduced from this checkout.
+
+### Current local checks
+
+| Check | Result |
+|---|---|
+| `python -m pytest -q` | 278 passed; two deprecation warnings from the updated Starlette test client/AnyIO integration |
+| `python -m ruff check .` | Passed |
+| `python -m eval.retrieval.validate_review` | 100 completed, 0 pending, 20 queries; structural completeness only |
+| `python -m eval.retrieval.score_review` | Mixed-label macro P@5 0.43 / nDCG@5 0.7565; two queries have no relevant top-five candidate; Recall@5 not computed |
+| `python -m eval.retrieval.screen_review --force` | 58 unapproved candidates screened; 58 `obvious_mismatch`; no ambiguous/promising shortlist entries |
+| `python -m pip_audit` | No known vulnerabilities after updating the isolated environment's pip to 26.3 |
+| `python -m pip check` | No broken requirements |
+| `npm test` | 9 passed |
+| `npm audit --audit-level=low` | 0 vulnerabilities |
+| `docker compose config --quiet` | Passed with a process-only, non-secret password placeholder |
+| Kubernetes YAML parse | 7 files and 36 resource documents parsed |
+
+The hash-pinned Python lock now uses FastAPI 0.140.0, Starlette 1.3.1, and
+pytest 9.0.3 to address the prior Starlette/pytest advisories. Docker image
+builds and live deployment were not verified: the Docker Linux engine is
+unavailable. No Kubernetes context is available, so manifest parsing does not
+establish a deployment, HPA scale-out, or live AgenticOps behavior. The optional
+hosted evaluator is implemented and tested, but a live comparison is blocked
+because no provider configuration is present; the historical adapter is also
+unavailable.
+
+### Acceptance status
+
+| Area | Status | Evidence or limitation |
+|---|---|---|
+| Explicit retrieval decisions | Complete locally | 42 user-approved decisions retained; 58 labels remain AI-assisted and unapproved |
+| Retrieval review structure | Complete | Strict validator passes; it checks structure, not human verification |
+| Retrieval quality evidence | Partial | Captured snapshot and fixture queries only; mixed-label metrics are not a representative human benchmark |
+| Prepared training data | Complete | 384 exact records, isolated 306/78 split, prepared test hash verified |
+| Historical QLoRA artifact | Blocked | Adapter and saved run artifacts are absent; no claim of recovery or retraining |
+| Hosted-model comparison | Implemented, live run blocked | Optional integration and tests exist; provider credentials/configuration are absent |
+| Python/UI quality checks | Complete locally | 278 Python tests, Ruff, dependency audit, 9 UI tests, and npm audit pass |
+| Docker/Kubernetes deployment | Partially verified | Compose configuration and static Kubernetes YAML pass; image builds and cluster deployment are unavailable |
+| Completion handoff | Branch-local | Changes are confined to the dedicated completion branch; they are not merged into `main` |
+
+## Demo and viva preparation
+
+A short demo sequence and evidence-based viva prompts are in
+[`demo-viva-guide.md`](./demo-viva-guide.md). The guide distinguishes working
+application behavior from checks blocked by the unavailable local container
+engine, Kubernetes context, hosted provider, and historical model artifacts.

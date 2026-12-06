@@ -14,7 +14,7 @@ metrics, and limitations are documented in
 The official run used only the training split; evaluation used the exact held-out
 split. The 300/60 thresholds were not lowered.
 
-## Retrieval measurement status (2026-12-06)
+## Retrieval measurement status (2026-12-07)
 
 The existing 20-query synthetic benchmark still passes its implementation gate
 (Recall@5 1.00, MRR@5 1.00); it is not evidence of quality on the real snapshot.
@@ -24,17 +24,19 @@ than reporting a misleading zero score. The evaluator accepts explicit corpus
 and query paths for a separately reviewed real-corpus set.
 
 No source-derived retrieval review CSV or observed user-query set is present in
-either checkout. An AI-assisted pilot now reuses the 20 existing synthetic
+either checkout. The AI-assisted pilot reuses the 20 existing synthetic
 fixture queries verbatim and labels the actual top-five results from the
-1,500-card snapshot. It has 100 ratings (58/33/9 for labels 0/1/2), macro
-Precision@5 0.42, and macro nDCG@5 0.784; one query had no relevant result in
-its top five. The CSV reviewer field says `Hamza Ahmad`; AI assistance is
-disclosed in its rationales, manifest, and AI-use log. These are judgments from
-the captured snapshot text; URLs were not independently checked live, and
-query suitability was not approved. Treat this as a clearly labeled pilot,
-not source-derived/user-query quality evidence. Recall@5/MRR@5 are not reported:
-the top-five-only labels do not establish exhaustive relevant-source ground
-truth. See
+1,500-card snapshot. The current CSV has 100 populated labels (57/42/1 for
+scores 0/1/2): 42 decisions were explicitly approved by the user, while 58
+remain AI-assisted and unapproved. The `Hamza Ahmad` reviewer field alone
+does not establish human review. Strict validation confirms structural
+completeness only; it does not verify human approval. On the combined labels,
+macro Precision@5 is 0.43 and macro nDCG@5 is 0.7565; two queries have no
+relevant result in their top five. These judgments use captured snapshot text;
+URLs were not independently checked live, and query suitability was not
+approved. Treat this as a clearly labeled pilot, not source-derived/user-query
+quality evidence. Recall@5/MRR@5 are not reported: the top-five-only labels do
+not establish exhaustive relevant-source ground truth. See
 [`real-corpus-review-guide.md`](../eval/retrieval/real-corpus-review-guide.md)
 and
 [`real-corpus-review-report-template.md`](../eval/retrieval/real-corpus-review-report-template.md).
@@ -139,3 +141,42 @@ and
 - The local UI home and insufficient-evidence screenshots are captured, but the
   full submission demo evidence, signed contribution confirmation, and final
   team review remain outstanding.
+
+## Completion-branch verification (2026-12-07)
+
+The following checks supersede the earlier 272-test completion-worktree count.
+On `completion/verified-handoff-2026-12-07`, `python -m pytest -q` passed 278
+tests with two Starlette/AnyIO deprecation warnings, and `python -m ruff check .`
+passed. `python -m eval.retrieval.validate_review` reported 100 completed
+labels, zero pending labels, and 20 queries; this is structural validation,
+not human verification of all candidates. Exactly 42 decisions are explicitly
+approved, and 58 labels remain AI-assisted and unapproved.
+
+`python -m eval.retrieval.score_review` reported mixed-label macro Precision@5
+0.43 and nDCG@5 0.7565; two queries have no relevant result in their top five.
+Recall@5 remains uncomputed. The 58 unapproved candidates were screened from
+captured evidence; all were provisionally categorized `obvious_mismatch`, so
+the ambiguous/promising human-review shortlist is empty. No provisional result
+was promoted to a human decision.
+
+The prepared training data was rechecked: 384 source records match the
+combined 306/78 split exactly, with no idea leakage; the prepared test JSONL
+hash remains
+`0513dabc9693244ebbc42d2b82d9f8377a3333cb8d46eb024100c485e521d3be`. The
+current source file's SHA-256 still differs from the historical run's recorded
+source hash. Semantic record equality and the matching prepared-test hash
+support the dataset-content/split claims, but do not prove byte-identical
+historical source provenance. The original adapter and saved run artifacts
+remain unavailable in this checkout.
+
+The locked Python dependencies were updated to address the previous
+Starlette/pytest advisories. `pip-audit` reports no known vulnerabilities and
+`pip check` reports no broken requirements after updating the isolated
+environment's pip to 26.3. `npm test` passed 9 tests and `npm audit` reported
+zero vulnerabilities. `docker compose config --quiet` passed with a
+process-only placeholder password, and all 7 Kubernetes YAML files (36
+resource documents) parsed successfully. Docker image builds and live
+deployment remain blocked by the unavailable Docker Linux engine; there is no
+Kubernetes context, so HPA behavior and live AgenticOps were not reverified.
+The hosted evaluator is implemented and tested, but a live comparison remains
+blocked by absent provider configuration and the missing historical adapter.

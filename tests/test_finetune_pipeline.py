@@ -396,6 +396,67 @@ def test_evaluation_excludes_unreviewed_rows(tmp_path, monkeypatch):
     assert report["test_rows_total"] == len(rows)
     assert report["test_examples"] == len(rows) - 1
     assert report["unchecked_test_rows_excluded"] == 1
+    assert report["hosted_model_status"] == "not_configured"
+    assert report["hosted_model_results"] is None
+
+
+def test_evaluation_compares_configured_hosted_model_on_same_reviewed_rows(
+    tmp_path,
+    monkeypatch,
+):
+    rows = _examples(11)
+    test_file = tmp_path / "test.jsonl"
+    test_file.write_text(
+        "".join(json.dumps(row) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(
+        "HOSTED_MODEL_API_BASE_URL",
+        "https://api.example.test/v1",
+    )
+    monkeypatch.setenv("HOSTED_MODEL_API_KEY", "test-secret")
+    monkeypatch.setenv("HOSTED_MODEL_NAME", "test-model")
+    monkeypatch.setattr(
+        evaluation,
+        "_evaluate_one",
+        lambda selected, **kwargs: {
+            "examples": len(selected),
+            "mae": 1.0,
+            "rmse": 1.0,
+            "valid_json_rate": 0.9,
+            "evidence_id_precision": 0.8,
+        },
+    )
+    hosted_calls = []
+
+    def evaluate_hosted(selected, *, config, max_new_tokens):
+        hosted_calls.append((len(selected), config["model"], max_new_tokens))
+        return {
+            "examples": len(selected),
+            "mae": 0.5,
+            "rmse": 0.75,
+            "valid_json_rate": 1.0,
+            "evidence_id_precision": 1.0,
+        }
+
+    monkeypatch.setattr(evaluation, "_evaluate_hosted", evaluate_hosted)
+    report = evaluation.evaluate(
+        test_file,
+        base_model="unused",
+        model_revision=None,
+        adapter_path=None,
+        output_file=tmp_path / "report.json",
+        device="cpu",
+        minimum_human_checked=MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES,
+        max_new_tokens=64,
+        workspace_root=tmp_path,
+    )
+
+    assert hosted_calls == [(len(rows), "test-model", 64)]
+    assert report["hosted_model_status"] == "completed"
+    assert report["hosted_model"] == "test-model"
+    assert report["hosted_comparison"]["mae_delta_hosted_minus_base"] == -0.5
+    assert "test-secret" not in json.dumps(report)
 
 
 def test_evaluation_rejects_programmatic_minimum_below_60(tmp_path):
@@ -563,3 +624,5 @@ def test_evaluation_metrics_include_dimension_scores_and_real_evidence_rate():
     assert metrics["within_one_point_rate"] == 1
     assert metrics["evidence_id_precision"] == 1
     assert set(metrics["per_dimension"]) == set(DIMENSIONS)
+    assert len(metrics["per_example_predictions"]) == len(rows)
+    assert metrics["per_example_predictions"][0]["example_id"] == rows[0]["example_id"]

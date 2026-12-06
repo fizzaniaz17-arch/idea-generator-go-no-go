@@ -2,11 +2,15 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import statistics
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
+
+import httpx
 
 from jobs.finetune.modeling import (
     DIMENSIONS,
@@ -14,6 +18,7 @@ from jobs.finetune.modeling import (
     generate_prediction,
     hash_directory_contents,
     load_model_and_tokenizer,
+    make_prompt,
     parse_prediction,
     resolve_workspace_path,
 )
@@ -115,6 +120,30 @@ def _metrics(rows: list[dict[str, Any]], predictions: list[dict[str, Any]]) -> d
                 else None
             ),
         }
+    per_example_predictions = []
+    for row, prediction in zip(rows, predictions, strict=True):
+        reference_score = row["label"]["score"]
+        predicted_score = prediction.get("score")
+        valid = bool(prediction.get("valid", False))
+        per_example_predictions.append(
+            {
+                "example_id": row["example_id"],
+                "idea_id": row["idea_id"],
+                "dimension": row["dimension"],
+                "rubric_version": row["rubric_version"],
+                "reference_score": reference_score,
+                "predicted_score": predicted_score,
+                "absolute_error": (
+                    abs(predicted_score - reference_score) if valid else None
+                ),
+                "valid_json": valid,
+                "reference_evidence_ids": row["label"]["evidence_ids"],
+                "predicted_evidence_ids": prediction.get("evidence_ids", []),
+                "reason": prediction.get("reason"),
+                "raw_output": prediction.get("raw_output"),
+                "latency_seconds": prediction["latency_seconds"],
+            }
+        )
     return {
         "examples": len(rows),
         "valid_json_rate": sum(item.get("valid", False) for item in predictions) / len(rows),
@@ -127,6 +156,7 @@ def _metrics(rows: list[dict[str, Any]], predictions: list[dict[str, Any]]) -> d
         "predicted_evidence_ids": len(citations),
         "mean_latency_seconds": statistics.fmean(latencies),
         "per_dimension": per_dimension,
+        "per_example_predictions": per_example_predictions,
         "cost_per_score_usd": None,
     }
 
@@ -530,27 +560,137 @@ def _verified_quantization(
 
 
 def _compare_results(
-    base_results: dict[str, Any],
-    finetuned_results: dict[str, Any] | None,
+    left_results: dict[str, Any] | None,
+    right_results: dict[str, Any] | None,
+    *,
+    left_name: str = "base",
+    right_name: str = "finetuned",
 ) -> dict[str, Any] | None:
-    if finetuned_results is None:
+    if left_results is None or right_results is None:
         return None
 
     def delta(metric: str) -> float | None:
-        base_value = base_results[metric]
-        finetuned_value = finetuned_results[metric]
-        if base_value is None or finetuned_value is None:
+        left_value = left_results[metric]
+        right_value = right_results[metric]
+        if left_value is None or right_value is None:
             return None
-        return finetuned_value - base_value
+        return right_value - left_value
 
     return {
-        "mae_delta_finetuned_minus_base": delta("mae"),
-        "rmse_delta_finetuned_minus_base": delta("rmse"),
-        "valid_json_rate_delta_finetuned_minus_base": delta("valid_json_rate"),
-        "evidence_id_precision_delta_finetuned_minus_base": delta(
+        f"mae_delta_{right_name}_minus_{left_name}": delta("mae"),
+        f"rmse_delta_{right_name}_minus_{left_name}": delta("rmse"),
+        f"valid_json_rate_delta_{right_name}_minus_{left_name}": delta(
+            "valid_json_rate"
+        ),
+        f"evidence_id_precision_delta_{right_name}_minus_{left_name}": delta(
             "evidence_id_precision"
         ),
     }
+
+
+def _hosted_model_config_from_environment() -> dict[str, str] | None:
+    values = {
+        "base_url": os.environ.get("HOSTED_MODEL_API_BASE_URL", "").strip(),
+        "api_key": os.environ.get("HOSTED_MODEL_API_KEY", "").strip(),
+        "model": os.environ.get("HOSTED_MODEL_NAME", "").strip(),
+    }
+    configured = {name for name, value in values.items() if value}
+    if not configured:
+        return None
+    missing = sorted(set(values) - configured)
+    if missing:
+        variable_names = {
+            "base_url": "HOSTED_MODEL_API_BASE_URL",
+            "api_key": "HOSTED_MODEL_API_KEY",
+            "model": "HOSTED_MODEL_NAME",
+        }
+        raise ValueError(
+            "Hosted model configuration is incomplete; set "
+            + ", ".join(variable_names[name] for name in missing)
+        )
+    parsed_url = urlsplit(values["base_url"])
+    if (
+        not parsed_url.hostname
+        or parsed_url.username
+        or parsed_url.password
+        or parsed_url.query
+        or parsed_url.fragment
+        or (
+            parsed_url.scheme != "https"
+            and parsed_url.hostname not in {"localhost", "127.0.0.1", "::1"}
+        )
+        or parsed_url.scheme not in {"http", "https"}
+    ):
+        raise ValueError(
+            "HOSTED_MODEL_API_BASE_URL must use HTTPS, or HTTP on loopback, "
+            "without embedded credentials, query, or fragment"
+        )
+    values["base_url"] = values["base_url"].rstrip("/")
+    return values
+
+
+def _hosted_prediction(
+    client: httpx.Client,
+    row: dict[str, Any],
+    *,
+    base_url: str,
+    api_key: str,
+    model: str,
+    max_new_tokens: int,
+) -> tuple[str, float]:
+    started = time.perf_counter()
+    response = client.post(
+        f"{base_url}/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={
+            "model": model,
+            "messages": [{"role": "user", "content": make_prompt(row)}],
+            "temperature": 0,
+            "max_tokens": max_new_tokens,
+        },
+    )
+    response.raise_for_status()
+    payload = response.json()
+    try:
+        raw_output = payload["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as error:
+        raise ValueError(
+            "Hosted model response must contain choices[0].message.content"
+        ) from error
+    if not isinstance(raw_output, str):
+        raise ValueError("Hosted model response content must be a string")
+    return raw_output, time.perf_counter() - started
+
+
+def _evaluate_hosted(
+    rows: list[dict[str, Any]],
+    *,
+    config: dict[str, str],
+    max_new_tokens: int,
+) -> dict[str, Any]:
+    predictions: list[dict[str, Any]] = []
+    with httpx.Client(timeout=60.0) as client:
+        for row in rows:
+            raw, latency = _hosted_prediction(
+                client,
+                row,
+                base_url=config["base_url"],
+                api_key=config["api_key"],
+                model=config["model"],
+                max_new_tokens=max_new_tokens,
+            )
+            parsed = parse_prediction(raw)
+            predictions.append(
+                {
+                    "valid": parsed is not None,
+                    "score": parsed["score"] if parsed else None,
+                    "reason": parsed["reason"] if parsed else None,
+                    "evidence_ids": parsed["evidence_ids"] if parsed else [],
+                    "raw_output": raw,
+                    "latency_seconds": latency,
+                }
+            )
+    return _metrics(rows, predictions)
 
 
 def _build_evaluation_report(
@@ -564,6 +704,11 @@ def _build_evaluation_report(
     quantization: str | None,
     finetuned_results: dict[str, Any] | None,
     comparison: dict[str, Any] | None,
+    hosted_model: str | None,
+    hosted_api_base_url: str | None,
+    hosted_results: dict[str, Any] | None,
+    hosted_comparison: dict[str, Any] | None,
+    finetuned_vs_hosted: dict[str, Any] | None,
     hashes: _EvaluationHashes,
     started: float,
 ) -> dict[str, Any]:
@@ -588,10 +733,23 @@ def _build_evaluation_report(
         "quantization": quantization,
         "finetuned_model_results": finetuned_results,
         "comparison": comparison,
+        "hosted_model": hosted_model,
+        "hosted_api_base_url": hosted_api_base_url,
+        "hosted_model_status": (
+            "completed" if hosted_results is not None else "not_configured"
+        ),
+        "hosted_model_results": hosted_results,
+        "hosted_comparison": hosted_comparison,
+        "finetuned_vs_hosted": finetuned_vs_hosted,
         "elapsed_seconds": time.perf_counter() - started,
         "limitations": [
             "Results apply only to the human-checked examples in this held-out test split.",
-            "No hosted-model result or hosted inference cost is included.",
+            (
+                "Hosted model comparison was not run; configure the documented "
+                "OpenAI-compatible endpoint to include it."
+                if hosted_results is None
+                else "Hosted provider cost is not estimated; cost_per_score_usd is null."
+            ),
             "Local open-model inference cost is not estimated; cost_per_score_usd is null.",
         ],
     }
@@ -646,6 +804,7 @@ def evaluate(
                 "training_config_path must resolve inside the workspace root"
             ) from error
     rows, example_count = _load_reviewed_rows(test_file, minimum_human_checked)
+    hosted_config = _hosted_model_config_from_environment()
     verified_adapter, quantization = _verified_quantization(
         adapter_path,
         training_config_path,
@@ -683,6 +842,26 @@ def evaluate(
         else None
     )
     comparison = _compare_results(base_results, finetuned_results)
+    hosted_results = (
+        _evaluate_hosted(
+            rows,
+            config=hosted_config,
+            max_new_tokens=max_new_tokens,
+        )
+        if hosted_config is not None
+        else None
+    )
+    hosted_comparison = _compare_results(
+        base_results,
+        hosted_results,
+        right_name="hosted",
+    )
+    finetuned_vs_hosted = _compare_results(
+        finetuned_results,
+        hosted_results,
+        left_name="finetuned",
+        right_name="hosted",
+    )
     report = _build_evaluation_report(
         _EvaluationPaths(
             test_file=test_file,
@@ -698,6 +877,11 @@ def evaluate(
         quantization,
         finetuned_results,
         comparison,
+        hosted_config["model"] if hosted_config else None,
+        hosted_config["base_url"] if hosted_config else None,
+        hosted_results,
+        hosted_comparison,
+        finetuned_vs_hosted,
         _EvaluationHashes(
             test_data_sha256=test_data_sha256,
             training_config_sha256=training_config_sha256,

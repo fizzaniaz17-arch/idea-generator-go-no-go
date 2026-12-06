@@ -97,11 +97,19 @@ Deliver one working vertical slice:
 1. User can register and save a profile.
 2. User can submit an idea.
 3. The system retrieves at least three seeded evidence cards.
-4. Six dimensions are scored.
+4. Six dimensions are scored: demand/pain, competition, differentiation,
+   feasibility, risk, and learning. The four scorer groups described in the
+   Member 2 roadmap are work organization; they do not reduce the six rubric
+   dimensions.
 5. M11 returns a deterministic verdict.
 6. `/health`, `/ready`, `/runs/{id}`, and `/runs/{id}/trace` work.
 7. Gateway and verdict services run in Docker.
 8. Unit tests and component tests pass.
+
+The fine-tuning evaluator and optional hosted-model comparison are documented
+in [`jobs/finetune/README.md`](jobs/finetune/README.md). A live hosted result
+requires an explicitly configured provider; evaluator support alone is not
+evidence that a comparison ran.
 
 ## Start development
 

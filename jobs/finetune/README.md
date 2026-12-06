@@ -252,10 +252,55 @@ feasibility gate rather than a guessed default.
 
 Leave unknown fields empty; examples are not Hamza's information.
 
-The training run remains a separate deliverable: train a 1B–3B open model with LoRA/QLoRA,
-merge the adapter, quantify if needed, and serve behind `/score`, `/health`, and `/ready`.
-Record base, fine-tuned and hosted-model agreement, valid JSON rate, real evidence-ID rate,
-latency and cost. Never commit model weights or credentials.
+The December 6 QLoRA run and base-versus-fine-tuned comparison are documented in
+the submission evidence. Its adapter, run configuration, provenance, and saved
+evaluation report are not available in this checkout, so that historical run
+cannot be reproduced here. Do not treat a later run as the December 6 run.
+Evaluation now supports an optional hosted model through an OpenAI-compatible
+chat-completions endpoint. It applies the same prompt builder, held-out rows,
+temperature, and output-token limit as the local comparison, and records
+per-example outputs and metrics. The live comparison is only complete when a
+provider is configured and the command succeeds; it remains unverified here.
+Never commit model weights or credentials.
+
+### Optional hosted-model comparison
+
+Configure these variables in the process environment using a trusted local
+secret manager. The base URL must be HTTPS, except for a loopback development
+endpoint. Do not put credentials in command arguments, reports, or committed
+`.env` files.
+
+```text
+HOSTED_MODEL_API_BASE_URL=https://provider.example/v1
+HOSTED_MODEL_API_KEY=<set locally; never commit>
+HOSTED_MODEL_NAME=<provider model identifier>
+```
+
+Run the same evaluation command used for the base and optional adapter. With
+the variables present, the evaluator calls
+`<HOSTED_MODEL_API_BASE_URL>/chat/completions` once per reviewed test example.
+Without them, the report marks the hosted comparison `not_configured`; partial
+configuration fails explicitly. HTTP failures, malformed responses, and
+provider errors are surfaced. Review provider data-retention terms before
+sending even synthetic evaluation examples.
+
+```powershell
+python -m jobs.finetune.evaluate `
+  --test-file jobs/finetune/prepared/test.jsonl `
+  --base-model TinyLlama/TinyLlama-1.1B-Chat-v1.0 `
+  --model-revision fe8a4ea1ffedaf415f4da2f062534de366a451e6 `
+  --output jobs/finetune/evidence/hosted-comparison.json `
+  --device auto `
+  --minimum-human-checked 60 `
+  --max-new-tokens 128
+```
+
+Add `--adapter <path>` and `--training-config <path>` only when the matching
+adapter and provenance-verified run configuration are available. The report
+includes base/hosted and, when possible, fine-tuned/hosted metric deltas,
+per-example raw outputs, latency, validity, and evidence-ID precision. Provider
+cost is not inferred; `cost_per_score_usd` remains null unless separately
+measured and supplied.
 
 ## Local LoRA training and evaluation
 
@@ -264,9 +309,11 @@ The adapter is saved separately from the base weights and can be loaded by the
 inference/evaluation code. Evaluation runs base and adapted models over the
 same human-checked test rows and reports score MAE, RMSE, within-one-point
 agreement, JSON validity, evidence-ID precision, latency, and per-dimension
-scores. Its comparison section reports measured fine-tuned-minus-base deltas;
-it does not assert an improvement. Local inference cost is unavailable and no
-hosted-model comparison is implied.
+scores, with per-example predictions retained in the output report. Its
+comparison section reports measured fine-tuned-minus-base deltas; it does not
+assert an improvement. Local inference cost is unavailable. The optional
+hosted comparison is documented above and must not be described as run unless
+the report contains a completed hosted result.
 
 Use Python 3.13 in a separate environment. On Windows with the tested
 CUDA 11.8 wheel:

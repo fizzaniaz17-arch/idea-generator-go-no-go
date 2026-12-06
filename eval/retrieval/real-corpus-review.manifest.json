@@ -23,6 +23,9 @@
   "relevance_labels_assigned": 100,
   "retrieval_limit": 5,
   "review_date": "2026-12-06",
-  "review_method": "Copilot AI-assisted relevance judgments from captured snapshot names, summaries, and text; live URLs were not independently checked.",
+  "human_approved_label_count": 42,
+  "automated_unapproved_label_count": 58,
+  "human_approval_review_date": "2026-12-07",
+  "review_method": "Copilot initially assigned AI-assisted relevance judgments from captured snapshot names, summaries, and text. As of 2026-12-07, 42 decisions are explicitly user-approved and 58 remain AI-assisted and unapproved. The reviewer field alone does not establish human review; live URLs were not independently checked.",
   "reviewer": "Hamza Ahmad"
 }
