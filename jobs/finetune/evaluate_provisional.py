@@ -261,6 +261,164 @@ def _metric_deltas(
     return deltas
 
 
+def _is_sha256(value: Any) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def _verify_configured_adapter_path(
+    config: dict[str, Any],
+    training_config_path: Path,
+    adapter_path: Path,
+    workspace_root: Path,
+) -> None:
+    run_id = config.get("training_run_id")
+    if not isinstance(run_id, str) or re.fullmatch(r"[0-9a-f]{32}", run_id) is None:
+        raise ValueError("Training config has a missing or invalid training_run_id")
+    recorded_path = config.get("adapter_path")
+    if not isinstance(recorded_path, str) or not recorded_path:
+        raise ValueError("Training config is missing adapter_path")
+    relative_path = Path(recorded_path)
+    if relative_path.is_absolute():
+        raise ValueError("Training config adapter_path must be relative")
+    configured_path = resolve_workspace_path(
+        training_config_path.parent / relative_path,
+        workspace_root=workspace_root,
+        path_name="configured_adapter_path",
+    )
+    if configured_path != adapter_path:
+        raise ValueError("Supplied adapter path does not match training config adapter path")
+
+
+def _verify_training_provenance(
+    config: dict[str, Any],
+    adapter_path: Path,
+    workspace_root: Path,
+) -> None:
+    provenance_path = adapter_path / "training_provenance.json"
+    if not provenance_path.is_file():
+        raise ValueError("Adapter is missing training_provenance.json")
+    provenance = _read_json(
+        provenance_path,
+        workspace_root=workspace_root,
+        path_name="adapter_provenance_path",
+    )
+    if any(field not in provenance for field in _REQUIRED_TRAINING_PROVENANCE_FIELDS):
+        raise ValueError("Adapter training provenance is incomplete")
+    if provenance.get("schema_version") != 1:
+        raise ValueError("Adapter training provenance has an unsupported schema version")
+    provenance_hash = config.get("training_provenance_sha256")
+    if (
+        not _is_sha256(provenance_hash)
+        or hashlib.sha256(provenance_path.read_bytes()).hexdigest() != provenance_hash
+    ):
+        raise ValueError("Adapter training provenance hash does not match config")
+    if any(config.get(field) != value for field, value in provenance.items()):
+        raise ValueError("Adapter training provenance does not match training config")
+
+
+def _verify_training_data_hashes(
+    config: dict[str, Any],
+    train_file: Path,
+    manifest_path: Path,
+) -> None:
+    train_hash = hashlib.sha256(train_file.read_bytes()).hexdigest()
+    if config.get("training_data_sha256") != train_hash:
+        raise ValueError("Training config does not match the provisional train file")
+    manifest_hash = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+    if config.get("training_manifest_sha256") != manifest_hash:
+        raise ValueError("Training config does not match the provisional manifest hash")
+
+
+def _verify_training_rows(
+    train_file: Path,
+    manifest: dict[str, Any],
+) -> tuple[list[dict[str, Any]], set[str], set[str]]:
+    training_examples = load_examples(train_file)
+    if len(training_examples) != manifest.get("train_examples"):
+        raise ValueError("Training data row count does not match the split manifest")
+    train_ideas = set(manifest.get("train_idea_ids", []))
+    test_ideas = set(manifest.get("test_idea_ids", []))
+    if not train_ideas or not test_ideas or train_ideas.intersection(test_ideas):
+        raise ValueError("Split manifest has invalid or overlapping idea IDs")
+    dimensions_by_idea: dict[str, list[str]] = {}
+    for row in training_examples:
+        dimensions_by_idea.setdefault(row["idea_id"], []).append(row["dimension"])
+        if row.get("suggested_split") != "train":
+            raise ValueError("Training data contains a non-training suggested split")
+        if row["human_checked"]:
+            raise ValueError("Provisional training data contains human-checked rows")
+    if set(dimensions_by_idea) != train_ideas:
+        raise ValueError("Training data idea IDs do not match the split manifest")
+    if any(
+        len(dimensions) != len(DIMENSIONS) or set(dimensions) != set(DIMENSIONS)
+        for dimensions in dimensions_by_idea.values()
+    ):
+        raise ValueError(
+            "Training data must contain each of the six dimensions once per idea"
+        )
+    return training_examples, train_ideas, test_ideas
+
+
+def _unique_idea_ids(config: dict[str, Any], field: str) -> set[str]:
+    values = config.get(field)
+    if (
+        not isinstance(values, list)
+        or not all(isinstance(idea_id, str) for idea_id in values)
+        or len(set(values)) != len(values)
+    ):
+        raise ValueError(f"Training config has invalid {field}")
+    return set(values)
+
+
+def _verify_fit_validation_split(
+    config: dict[str, Any],
+    training_examples: list[dict[str, Any]],
+    train_ideas: set[str],
+    test_ideas: set[str],
+) -> None:
+    fit_ideas = _unique_idea_ids(config, "fit_idea_ids")
+    validation_ideas = _unique_idea_ids(config, "validation_idea_ids")
+    if not fit_ideas or not validation_ideas:
+        raise ValueError("Training config must identify fit and validation idea groups")
+    if fit_ideas.intersection(validation_ideas):
+        raise ValueError("Fit and internal validation idea IDs overlap")
+    if fit_ideas.union(validation_ideas) != train_ideas:
+        raise ValueError("Training config idea IDs do not match the train-only manifest")
+    if test_ideas.intersection(fit_ideas | validation_ideas):
+        raise ValueError("Held-out test idea IDs appear in training or validation")
+
+    fit_examples = sum(row["idea_id"] in fit_ideas for row in training_examples)
+    validation_examples = sum(
+        row["idea_id"] in validation_ideas for row in training_examples
+    )
+    minimum_fit_examples = config.get("minimum_fit_examples")
+    if (
+        type(minimum_fit_examples) is not int
+        or minimum_fit_examples < MINIMUM_TRAIN_EXAMPLES
+    ):
+        raise ValueError(
+            f"Training config minimum_fit_examples must be at least "
+            f"{MINIMUM_TRAIN_EXAMPLES}"
+        )
+    counts_match = (
+        config.get("train_examples_before_validation_split") == len(training_examples)
+        and config.get("fit_examples") == fit_examples
+        and config.get("validation_examples") == validation_examples
+        and fit_examples + validation_examples == len(training_examples)
+        and fit_examples >= minimum_fit_examples
+    )
+    if not counts_match:
+        raise ValueError("Training config counts do not match the verified training split")
+
+
+def _verify_adapter_hash(config: dict[str, Any], adapter_path: Path) -> None:
+    expected_hash = config.get("adapter_sha256")
+    if not _is_sha256(expected_hash):
+        raise ValueError("Training config has a missing or invalid adapter artifact hash")
+    if hash_directory_contents(adapter_path) != expected_hash:
+        raise ValueError("Supplied adapter artifact hash does not match training config")
+
+
 def _verify_training_config(
     training_config_path: Path,
     train_file: Path,
@@ -295,127 +453,20 @@ def _verify_training_config(
         workspace_root=workspace_root,
         path_name="training_config_path",
     )
-    run_id = config.get("training_run_id")
-    if not isinstance(run_id, str) or re.fullmatch(r"[0-9a-f]{32}", run_id) is None:
-        raise ValueError("Training config has a missing or invalid training_run_id")
-    recorded_adapter_path = config.get("adapter_path")
-    if not isinstance(recorded_adapter_path, str) or not recorded_adapter_path:
-        raise ValueError("Training config is missing adapter_path")
-    relative_adapter_path = Path(recorded_adapter_path)
-    if relative_adapter_path.is_absolute():
-        raise ValueError("Training config adapter_path must be relative")
-    configured_adapter_path = resolve_workspace_path(
-        training_config_path.parent / relative_adapter_path,
-        workspace_root=workspace_root,
-        path_name="configured_adapter_path",
+    _verify_configured_adapter_path(
+        config,
+        training_config_path,
+        adapter_path,
+        Path(workspace_root),
     )
-    if configured_adapter_path != adapter_path:
-        raise ValueError("Supplied adapter path does not match training config adapter path")
-    provenance_path = adapter_path / "training_provenance.json"
-    if not provenance_path.is_file():
-        raise ValueError("Adapter is missing training_provenance.json")
-    provenance = _read_json(
-        provenance_path,
-        workspace_root=workspace_root,
-        path_name="adapter_provenance_path",
+    _verify_training_provenance(config, adapter_path, Path(workspace_root))
+    _verify_training_data_hashes(config, train_file, manifest_path)
+    training_examples, train_ideas, test_ideas = _verify_training_rows(
+        train_file,
+        manifest,
     )
-    if any(field not in provenance for field in _REQUIRED_TRAINING_PROVENANCE_FIELDS):
-        raise ValueError("Adapter training provenance is incomplete")
-    if provenance.get("schema_version") != 1:
-        raise ValueError("Adapter training provenance has an unsupported schema version")
-    provenance_hash = config.get("training_provenance_sha256")
-    if (
-        not isinstance(provenance_hash, str)
-        or re.fullmatch(r"[0-9a-f]{64}", provenance_hash) is None
-        or hashlib.sha256(provenance_path.read_bytes()).hexdigest() != provenance_hash
-    ):
-        raise ValueError("Adapter training provenance hash does not match config")
-    if any(config.get(field) != provenance.get(field) for field in provenance):
-        raise ValueError("Adapter training provenance does not match training config")
-
-    train_hash = hashlib.sha256(train_file.read_bytes()).hexdigest()
-    if config.get("training_data_sha256") != train_hash:
-        raise ValueError("Training config does not match the provisional train file")
-    manifest_hash = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
-    if config.get("training_manifest_sha256") != manifest_hash:
-        raise ValueError("Training config does not match the provisional manifest hash")
-
-    training_examples = load_examples(train_file)
-    if len(training_examples) != manifest.get("train_examples"):
-        raise ValueError("Training data row count does not match the split manifest")
-    train_ideas = set(manifest.get("train_idea_ids", []))
-    test_ideas = set(manifest.get("test_idea_ids", []))
-    if not train_ideas or not test_ideas or train_ideas.intersection(test_ideas):
-        raise ValueError("Split manifest has invalid or overlapping idea IDs")
-    dimensions_by_idea: dict[str, list[str]] = {}
-    for row in training_examples:
-        dimensions_by_idea.setdefault(row["idea_id"], []).append(row["dimension"])
-        if row.get("suggested_split") != "train":
-            raise ValueError("Training data contains a non-training suggested split")
-        if row["human_checked"]:
-            raise ValueError("Provisional training data contains human-checked rows")
-    if set(dimensions_by_idea) != train_ideas:
-        raise ValueError("Training data idea IDs do not match the split manifest")
-    if any(
-        len(dimensions) != len(DIMENSIONS) or set(dimensions) != set(DIMENSIONS)
-        for dimensions in dimensions_by_idea.values()
-    ):
-        raise ValueError(
-            "Training data must contain each of the six dimensions once per idea"
-        )
-
-    fit_ids = config.get("fit_idea_ids")
-    validation_ids = config.get("validation_idea_ids")
-    if (
-        not isinstance(fit_ids, list)
-        or not all(isinstance(idea_id, str) for idea_id in fit_ids)
-        or not isinstance(validation_ids, list)
-        or not all(isinstance(idea_id, str) for idea_id in validation_ids)
-        or len(set(fit_ids)) != len(fit_ids)
-        or len(set(validation_ids)) != len(validation_ids)
-    ):
-        raise ValueError("Training config has invalid fit or validation idea IDs")
-    fit_ideas = set(fit_ids)
-    validation_ideas = set(validation_ids)
-    if not fit_ideas or not validation_ideas:
-        raise ValueError("Training config must identify fit and validation idea groups")
-    if fit_ideas.intersection(validation_ideas):
-        raise ValueError("Fit and internal validation idea IDs overlap")
-    if fit_ideas.union(validation_ideas) != train_ideas:
-        raise ValueError("Training config idea IDs do not match the train-only manifest")
-    if test_ideas.intersection(fit_ideas | validation_ideas):
-        raise ValueError("Held-out test idea IDs appear in training or validation")
-
-    fit_examples = sum(row["idea_id"] in fit_ideas for row in training_examples)
-    validation_examples = sum(
-        row["idea_id"] in validation_ideas for row in training_examples
-    )
-    minimum_fit_examples = config.get("minimum_fit_examples")
-    if (
-        type(minimum_fit_examples) is not int
-        or minimum_fit_examples < MINIMUM_TRAIN_EXAMPLES
-    ):
-        raise ValueError(
-            f"Training config minimum_fit_examples must be at least "
-            f"{MINIMUM_TRAIN_EXAMPLES}"
-        )
-    if (
-        config.get("train_examples_before_validation_split") != len(training_examples)
-        or config.get("fit_examples") != fit_examples
-        or config.get("validation_examples") != validation_examples
-        or fit_examples + validation_examples != len(training_examples)
-        or fit_examples < minimum_fit_examples
-    ):
-        raise ValueError("Training config counts do not match the verified training split")
-
-    expected_adapter_hash = config.get("adapter_sha256")
-    if (
-        not isinstance(expected_adapter_hash, str)
-        or re.fullmatch(r"[0-9a-f]{64}", expected_adapter_hash) is None
-    ):
-        raise ValueError("Training config has a missing or invalid adapter artifact hash")
-    if hash_directory_contents(adapter_path) != expected_adapter_hash:
-        raise ValueError("Supplied adapter artifact hash does not match training config")
+    _verify_fit_validation_split(config, training_examples, train_ideas, test_ideas)
+    _verify_adapter_hash(config, adapter_path)
     return config
 
 
@@ -491,8 +542,12 @@ def evaluate_provisional(
             raise ValueError("Training config base model does not match evaluation")
         if training_config.get("base_model_commit") != model_revision:
             raise ValueError("Training config model revision does not match evaluation")
+        resolved_config_path = Path(training_config_path).resolve()
+        resolved_workspace_root = Path(workspace_root).resolve()
+        if not resolved_config_path.is_relative_to(resolved_workspace_root):
+            raise ValueError("training_config_path must resolve inside the workspace root")
         training_config_hash = hashlib.sha256(
-            training_config_path.read_bytes()
+            resolved_config_path.read_bytes()
         ).hexdigest()
 
     baseline = None
