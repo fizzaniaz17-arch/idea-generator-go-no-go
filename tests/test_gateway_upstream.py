@@ -140,6 +140,7 @@ def test_score_idea_requests_all_dimensions_with_profile_and_verified_evidence(m
             "weeks_available": 10,
             "team_size": 2,
             "skills": ["python"],
+            "learning_priorities": ["portfolio APIs"],
         },
         evidence,
     )
@@ -150,7 +151,7 @@ def test_score_idea_requests_all_dimensions_with_profile_and_verified_evidence(m
         "hours_per_week": 12,
         "weeks_available": 10,
         "team_size": 2,
-        "learning_priorities": ["python"],
+        "learning_priorities": ["portfolio APIs"],
     }
     assert requests[0][1]["evidence"] == [
         {"evidence_id": "card-1#c0", "card_id": "card-1", "source": "github"}

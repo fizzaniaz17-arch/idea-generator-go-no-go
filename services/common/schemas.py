@@ -21,12 +21,23 @@ def _normalize_email(value):
 
 class StudentProfile(BaseModel):
     user_id: str
+    name: str | None = Field(default=None, max_length=120)
+    degree: str | None = Field(default=None, max_length=120)
+    university: str | None = Field(default=None, max_length=160)
+    campus: str | None = Field(default=None, max_length=120)
     skills: list[str] = Field(default_factory=list, max_length=50)
-    hours_per_week: float = Field(default=10, ge=1, le=168)
-    weeks_available: int = Field(default=12, ge=1, le=52)
-    team_size: int = Field(default=2, ge=1, le=20)
-    compute: Literal["laptop", "free_gpu", "paid"] = "laptop"
-    goal: Literal["startup", "portfolio", "course_project"] = "course_project"
+    skill_levels: dict[str, Literal["beginner", "intermediate", "advanced"]] = Field(
+        default_factory=dict,
+    )
+    learning_priorities: list[str] = Field(default_factory=list, max_length=50)
+    career_priorities: list[str] = Field(default_factory=list, max_length=30)
+    hours_per_week: float | None = Field(default=None, ge=1, le=168)
+    weeks_available: int | None = Field(default=None, ge=1, le=52)
+    team_size: int | None = Field(default=None, ge=1, le=20)
+    compute: Literal["laptop", "free_gpu", "paid"] | None = None
+    goal: Literal["startup", "portfolio", "course_project"] | None = None
+    project_budget_usd: float | None = Field(default=None, ge=0, le=100_000)
+    available_technology: list[str] = Field(default_factory=list, max_length=50)
     interests: list[str] = Field(default_factory=list, max_length=30)
 
 

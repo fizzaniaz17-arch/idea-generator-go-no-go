@@ -215,7 +215,7 @@ def _evidence_for(profile, niche=None, query=None, limit=10, retry_callback=None
         niches = _niche_list(niche)
         if not niches:
             niches = profile.get("interests", [])
-        search_query = query or " ".join(niches or [profile.get("goal", "student project")])
+        search_query = query or " ".join(niches or [profile.get("goal") or "student project"])
         return search_evidence(search_query, niches, limit, retry_callback)
 
     selected = {item.strip().casefold() for item in (niche or "").split(",") if item.strip()}
@@ -246,8 +246,22 @@ def _score_idea(idea, profile, evidence, retry_callback=None):
     verified = [item for item in evidence if item.get("verified")]
     source_count = len({item["card_id"] for item in verified})
     platform_count = len({item["source"] for item in verified})
-    available_hours = profile["hours_per_week"] * profile["weeks_available"]
-    estimated_hours = float(idea.get("estimated_hours") or 180)
+    hours_per_week = profile.get("hours_per_week")
+    weeks_available = profile.get("weeks_available")
+    available_hours = (
+        hours_per_week * weeks_available
+        if hours_per_week is not None and weeks_available is not None
+        else None
+    )
+    estimate_value = idea.get("estimated_hours")
+    estimated_hours = float(estimate_value) if estimate_value is not None else None
+    feasibility_known = available_hours is not None and estimated_hours is not None
+    feasibility_score = (
+        round(min(5.0, 5 * available_hours / max(estimated_hours, 1)), 1)
+        if feasibility_known
+        else 2.5
+    )
+    learning_priorities = profile.get("learning_priorities") or []
     evidence_ids = [item["evidence_id"] for item in verified]
     demand_score = min(5.0, 1.0 + source_count * 0.6)
     confidence = 0.2 if not verified else min(0.9, 0.5 + source_count * 0.08)
@@ -284,14 +298,18 @@ def _score_idea(idea, profile, evidence, retry_callback=None):
         },
         {
             "dimension": "feasibility",
-            "score": round(min(5.0, 5 * available_hours / max(estimated_hours, 1)), 1),
-            "confidence": 0.8,
+            "score": feasibility_score,
+            "confidence": 0.8 if feasibility_known else 0.15,
             "evidence_ids": evidence_ids,
             "features": {
                 "available_hours": available_hours,
                 "estimated_hours": estimated_hours,
             },
-            "reason": "Compared estimated work with the saved student profile.",
+            "reason": (
+                "Compared estimated work with the saved student profile."
+                if feasibility_known
+                else "Feasibility is unknown until build estimate and student capacity are provided."
+            ),
             "rubric_version": "feasibility@v3",
             "model": "deterministic-profile@v1",
         },
@@ -307,11 +325,15 @@ def _score_idea(idea, profile, evidence, retry_callback=None):
         },
         {
             "dimension": "learning",
-            "score": float(idea.get("learning", 4.0)),
-            "confidence": 0.7,
+            "score": float(idea.get("learning", 2.5)) if learning_priorities else 2.5,
+            "confidence": 0.7 if learning_priorities else 0.15,
             "evidence_ids": evidence_ids,
-            "features": {"skills": profile["skills"]},
-            "reason": "Learning fit uses the submitted profile skills.",
+            "features": {"learning_priorities": learning_priorities},
+            "reason": (
+                "Learning fit uses the submitted learning priorities."
+                if learning_priorities
+                else "Learning fit is unknown until learning priorities are provided."
+            ),
             "rubric_version": "learning@v3",
             "model": "deterministic-profile@v1",
         },
@@ -320,19 +342,30 @@ def _score_idea(idea, profile, evidence, retry_callback=None):
 
 def _evaluation_input(idea, profile, evidence, scores, run_id, version=1, **overrides):
     verified = [item for item in evidence if item.get("verified")]
-    available_hours = profile["hours_per_week"] * profile["weeks_available"]
+    hours_per_week = profile.get("hours_per_week")
+    weeks_available = profile.get("weeks_available")
+    available_hours = (
+        hours_per_week * weeks_available
+        if hours_per_week is not None and weeks_available is not None
+        else None
+    )
     evaluation = {
         "idea_id": idea["id"],
         "version": version,
         "run_id": run_id,
-        "profile_goal": profile["goal"],
         "scores": scores,
         "source_count": len({item["card_id"] for item in verified}),
         "platform_count": len({item["source"] for item in verified}),
-        "estimated_hours": float(idea.get("estimated_hours") or 180),
+        "estimated_hours": (
+            float(idea["estimated_hours"])
+            if idea.get("estimated_hours") is not None
+            else None
+        ),
         "available_hours": available_hours,
         "evidence": evidence,
     }
+    if profile.get("goal") is not None:
+        evaluation["profile_goal"] = profile["goal"]
     evaluation.update(overrides)
     return evaluation
 
@@ -447,7 +480,12 @@ def _execute_discover(user_id, run_id, payload, transition):
             ideation_retries += 1
 
         ideation_started = perf_counter()
-        niches = _niche_list(payload.get("niche")) or payload.get("interests") or profile["interests"]
+        niches = (
+            _niche_list(payload.get("niche"))
+            or payload.get("interests")
+            or profile.get("interests")
+            or []
+        )
         discovery = generate_ideas(
             niches,
             max_ideas=5,
@@ -551,10 +589,9 @@ def _execute_discover(user_id, run_id, payload, transition):
                 continue
             idea = {
                 "id": f"idea_{uuid.uuid4().hex[:10]}",
-                "title": f"{card['name']} for {profile['goal']}",
+                "title": f"{card['name']} for {profile.get('goal') or 'student project'}",
                 "description": card["quote"],
                 "niche_tags": [card["niche"]],
-                "estimated_hours": 180,
             }
             idea_evidence = [item for item in evidence if item["card_id"] == card["card_id"]]
 

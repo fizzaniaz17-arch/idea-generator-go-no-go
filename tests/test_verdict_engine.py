@@ -49,6 +49,27 @@ def test_startup_preset_matches_roadmap_weights():
     assert result["weights"]["learning"] == 5
 
 
+def test_unknown_goal_uses_balanced_weights():
+    data = worked_example()
+    data["profile_goal"] = None
+
+    result = VerdictEngine().evaluate(data)
+
+    assert result["weights"] == {dimension: pytest.approx(100 / 6) for dimension in DIMENSIONS}
+    assert result["versions"]["profile_weights"] == "balanced@v1"
+
+
+def test_unknown_capacity_returns_insufficient_evidence():
+    data = worked_example()
+    data["available_hours"] = None
+
+    result = VerdictEngine().evaluate(data)
+
+    assert result["gates"]["feasibility"] == "unknown"
+    assert result["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert "Provide both a build-hour estimate" in result["gate_reasons"]["feasibility"]
+
+
 def test_evidence_gate_is_insufficient_and_explains_missing_evidence():
     data = worked_example()
     data.update(source_count=2, platform_count=1)

@@ -265,6 +265,11 @@ def generate_ideas(niches, max_ideas=5, max_rounds=3, retry_callback=None):
 def score_idea(idea, profile, evidence, retry_callback: Callable[[], None] | None = None):
     validate_service_configuration(required=True)
     accepted_evidence = [item for item in evidence if item.get("verified") is True]
+    profile_payload = {
+        key: profile[key]
+        for key in ("hours_per_week", "weeks_available", "team_size", "learning_priorities")
+        if profile.get(key) is not None
+    }
     request = {
         "idea": {
             key: idea[key]
@@ -291,12 +296,7 @@ def score_idea(idea, profile, evidence, retry_callback: Callable[[], None] | Non
             }
             for item in accepted_evidence
         ],
-        "profile": {
-            "hours_per_week": profile["hours_per_week"],
-            "weeks_available": profile["weeks_available"],
-            "team_size": profile["team_size"],
-            "learning_priorities": profile["skills"],
-        },
+        "profile": profile_payload,
     }
     response = _post_json(
         "Scoring service",

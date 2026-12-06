@@ -49,12 +49,21 @@ def test_register_login_and_profile_round_trip():
             headers=headers,
             json={
                 "user_id": "ignored",
+                "name": "Hamza Ahmad",
+                "degree": "Software Engineering",
+                "university": "FAST-NUCES",
+                "campus": "Islamabad Campus",
                 "skills": ["python", "react"],
+                "skill_levels": {"python": "beginner"},
+                "learning_priorities": ["API design"],
+                "career_priorities": ["open-source experience"],
                 "hours_per_week": 18,
                 "weeks_available": 12,
                 "team_size": 3,
                 "compute": "laptop",
                 "goal": "portfolio",
+                "project_budget_usd": 100,
+                "available_technology": ["Python", "SQLite"],
                 "interests": ["education"],
             },
         )
@@ -64,12 +73,36 @@ def test_register_login_and_profile_round_trip():
         assert stored.status_code == 200
         assert stored.json()["goal"] == "portfolio"
         assert stored.json()["team_size"] == 3
+        assert stored.json()["name"] == "Hamza Ahmad"
+        assert stored.json()["learning_priorities"] == ["API design"]
+        assert stored.json()["career_priorities"] == ["open-source experience"]
+        assert stored.json()["project_budget_usd"] == 100
 
         logged_in = client.post(
             "/auth/login",
             json={"email": email, "password": "project123"},
         )
         assert logged_in.status_code == 200
+
+
+def test_new_profile_keeps_unconfirmed_student_details_empty():
+    with TestClient(app) as client:
+        _, token = register(client)
+        profile = client.get(
+            "/profile",
+            headers={"Authorization": f"Bearer {token}"},
+        ).json()
+
+    assert profile["name"] is None
+    assert profile["degree"] is None
+    assert profile["university"] is None
+    assert profile["campus"] is None
+    assert profile["hours_per_week"] is None
+    assert profile["weeks_available"] is None
+    assert profile["team_size"] is None
+    assert profile["goal"] is None
+    assert profile["project_budget_usd"] is None
+    assert profile["learning_priorities"] == []
 
 
 def test_login_rejects_wrong_password():
@@ -234,6 +267,33 @@ def test_profile_change_changes_idea_feasibility():
                 assert feasibility["score"] == 2.5
             else:
                 assert feasibility["score"] == 5.0
+
+
+def test_missing_capacity_stays_unknown_instead_of_using_profile_defaults():
+    with TestClient(app) as client:
+        _, token = register(client)
+        headers = {"Authorization": f"Bearer {token}"}
+        started = client.post(
+            "/validate",
+            headers=headers,
+            json={
+                "idea": {
+                    "title": "Campus planner",
+                    "description": "A planner for coordinating student project work.",
+                    "estimated_hours": 60,
+                }
+            },
+        )
+        assert started.status_code == 202
+        run = client.get(
+            f"/runs/{started.json()['run_id']}",
+            headers=headers,
+        ).json()
+
+    assert run["status"] == "completed"
+    assert run["result"]["gates"]["feasibility"] == "unknown"
+    assert run["result"]["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert "Provide both a build-hour estimate" in run["result"]["gate_reasons"]["feasibility"]
 
 
 def test_prometheus_metrics_preserve_authenticated_json_metrics():

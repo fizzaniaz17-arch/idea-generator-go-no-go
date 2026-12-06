@@ -111,12 +111,21 @@ function verdict(version = 1, outcome = "GO") {
 
 const profile = {
   user_id: "user-1",
+  name: null,
+  degree: null,
+  university: null,
+  campus: null,
   skills: ["Python"],
-  hours_per_week: 10,
-  weeks_available: 12,
-  team_size: 1,
-  compute: "laptop",
-  goal: "course_project",
+  skill_levels: {},
+  learning_priorities: [],
+  career_priorities: [],
+  hours_per_week: null,
+  weeks_available: null,
+  team_size: null,
+  compute: null,
+  goal: null,
+  project_budget_usd: null,
+  available_technology: [],
   interests: ["education"],
 };
 
@@ -176,20 +185,34 @@ test("account, profile, empty history, and compare validation work in the browse
   await page.getByText("Signed in as user-1.", { exact: true }).waitFor();
   await page.getByText("No saved ideas yet.", { exact: true }).waitFor();
 
+  await page.getByRole("button", { name: "Fill Hamza's confirmed identity" }).click();
   await page.getByLabel("Skills (comma separated)").fill("Python, Playwright");
+  await page.getByLabel("Skill levels (optional)").fill("Python: beginner");
+  await page.getByLabel("Learning priorities").fill("API design, testing");
+  await page.getByLabel("Career priorities for this project").fill("Open-source experience");
   await page.getByLabel("Hours / week").fill("18");
   await page.getByLabel("Interests (comma separated)").fill("Education, Health");
+  await page.getByLabel("Available technology (comma separated)").fill("Python, SQLite");
   await page.getByRole("button", { name: "Save profile" }).click();
   await page.getByText("Profile saved. New runs will use these settings.", { exact: true }).waitFor();
 
   assert.deepEqual(savedProfile, {
     user_id: "user-1",
+    name: "Hamza Ahmad",
+    degree: "Software Engineering",
+    university: "FAST-NUCES",
+    campus: "Islamabad Campus",
     skills: ["Python", "Playwright"],
+    skill_levels: { Python: "beginner" },
+    learning_priorities: ["API design", "testing"],
+    career_priorities: ["Open-source experience"],
     hours_per_week: 18,
-    weeks_available: 12,
-    team_size: 1,
-    compute: "laptop",
-    goal: "course_project",
+    weeks_available: null,
+    team_size: null,
+    compute: null,
+    goal: null,
+    project_budget_usd: null,
+    available_technology: ["Python", "SQLite"],
     interests: ["Education", "Health"],
   });
 
