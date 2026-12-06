@@ -253,6 +253,21 @@ def test_workspace_paths_reject_traversal(tmp_path):
         resolve_workspace_path(Path("..") / "outside.json", workspace_root=tmp_path)
 
 
+def test_adapter_provenance_rejects_config_path_outside_workspace(tmp_path):
+    with pytest.raises(
+        ValueError,
+        match="training_config_path must resolve inside the workspace root",
+    ):
+        evaluation._verify_official_adapter_provenance(
+            tmp_path / "adapter",
+            tmp_path.parent / "outside.json",
+            tmp_path / "test.jsonl",
+            base_model="unused",
+            model_revision=None,
+            workspace_root=tmp_path,
+        )
+
+
 def test_training_loader_checks_disjoint_manifest_idea_ids(tmp_path):
     examples = _examples(11)
     train_rows = [row for row in examples if row["idea_id"] == "idea-0"]

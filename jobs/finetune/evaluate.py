@@ -166,6 +166,14 @@ def _verify_official_adapter_provenance(
     model_revision: str | None,
     workspace_root: Path,
 ) -> dict[str, Any]:
+    root = Path(workspace_root).resolve()
+    training_config_path = training_config_path.resolve()
+    try:
+        training_config_path.relative_to(root)
+    except ValueError as error:
+        raise ValueError(
+            "training_config_path must resolve inside the workspace root"
+        ) from error
     config = json.loads(training_config_path.read_text(encoding="utf-8"))
     _validate_provenance_identity(config, base_model, model_revision)
     _verify_adapter_artifacts(
@@ -534,27 +542,25 @@ def _build_evaluation_report(
     quantization: str | None,
     finetuned_results: dict[str, Any] | None,
     comparison: dict[str, Any] | None,
+    test_data_sha256: str,
+    training_config_sha256: str | None,
     started: float,
 ) -> dict[str, Any]:
     return {
-        "test_file": str(test_file.resolve()),
+        "test_file": str(test_file),
         "test_rows_total": example_count,
         "test_examples": len(rows),
         "all_human_checked": True,
         "unchecked_test_rows_excluded": example_count - len(rows),
         "base_model": base_model,
         "base_model_revision": model_revision,
-        "test_data_sha256": hashlib.sha256(test_file.read_bytes()).hexdigest(),
+        "test_data_sha256": test_data_sha256,
         "base_model_results": base_results,
-        "adapter_path": str(adapter_path.resolve()) if adapter_path else None,
+        "adapter_path": str(adapter_path) if adapter_path else None,
         "training_config_path": (
-            str(training_config_path.resolve()) if training_config_path else None
+            str(training_config_path) if training_config_path else None
         ),
-        "training_config_sha256": (
-            hashlib.sha256(training_config_path.read_bytes()).hexdigest()
-            if training_config_path
-            else None
-        ),
+        "training_config_sha256": training_config_sha256,
         "adapter_sha256": (
             training_config.get("adapter_sha256") if training_config else None
         ),
@@ -591,6 +597,33 @@ def evaluate(
         minimum_human_checked,
         workspace_root,
     )
+    root = Path(workspace_root).resolve()
+    test_file = test_file.resolve()
+    output_file = output_file.resolve()
+    try:
+        test_file.relative_to(root)
+    except ValueError as error:
+        raise ValueError("test_file must resolve inside the workspace root") from error
+    try:
+        output_file.relative_to(root)
+    except ValueError as error:
+        raise ValueError("output_file must resolve inside the workspace root") from error
+    if adapter_path is not None:
+        adapter_path = adapter_path.resolve()
+        try:
+            adapter_path.relative_to(root)
+        except ValueError as error:
+            raise ValueError(
+                "adapter_path must resolve inside the workspace root"
+            ) from error
+    if training_config_path is not None:
+        training_config_path = training_config_path.resolve()
+        try:
+            training_config_path.relative_to(root)
+        except ValueError as error:
+            raise ValueError(
+                "training_config_path must resolve inside the workspace root"
+            ) from error
     rows, example_count = _load_reviewed_rows(test_file, minimum_human_checked)
     training_config, quantization = _verified_quantization(
         adapter_path,
@@ -601,6 +634,12 @@ def evaluate(
         workspace_root=Path(workspace_root),
     )
     started = time.perf_counter()
+    test_data_sha256 = hashlib.sha256(test_file.read_bytes()).hexdigest()
+    training_config_sha256 = (
+        hashlib.sha256(training_config_path.read_bytes()).hexdigest()
+        if training_config_path
+        else None
+    )
     base_results = _evaluate_one(
         rows,
         base_model=base_model,
@@ -637,6 +676,8 @@ def evaluate(
         quantization,
         finetuned_results,
         comparison,
+        test_data_sha256,
+        training_config_sha256,
         started,
     )
     output_file.parent.mkdir(parents=True, exist_ok=True)

@@ -8,6 +8,7 @@ import random
 import shutil
 import subprocess
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -253,24 +254,31 @@ class _CausalCollator:
         }
 
 
-def _train(arguments: argparse.Namespace) -> dict[str, Any]:
-    if arguments.minimum_train_examples < MINIMUM_TRAIN_EXAMPLES:
-        raise ValueError(
-            f"minimum_train_examples must be at least {MINIMUM_TRAIN_EXAMPLES}"
-        )
-    if arguments.qlora_4bit and not arguments.model_revision:
-        raise ValueError("4-bit QLoRA requires a pinned model revision")
+@dataclass
+class _PreparedTraining:
+    source: Path
+    examples: list[dict[str, Any]]
+    manifest: dict[str, Any]
+    manifest_path: Path
+    fit_rows: list[dict[str, Any]]
+    validation_rows: list[dict[str, Any]]
+    fit_ideas: list[str]
+    validation_ideas: list[str]
 
-    import torch
-    from peft import LoraConfig, TaskType, get_peft_model
-    from transformers import (
-        AutoModelForCausalLM,
-        AutoTokenizer,
-        Trainer,
-        TrainingArguments,
-        set_seed,
-    )
 
+@dataclass
+class _TrainingSetup:
+    model: Any
+    tokenizer: Any
+    device: str
+    hardware: dict[str, Any]
+    base_model_commit: str | None
+    train_rows: list[dict[str, list[int]]]
+    eval_rows: list[dict[str, list[int]]]
+    initial_adapter_weights: list[Any]
+
+
+def _prepare_training_data(arguments: argparse.Namespace) -> _PreparedTraining:
     source = arguments.train_file.resolve()
     examples, manifest = _load_training_examples(source)
     if arguments.qlora_4bit and manifest.get("provisional") is True:
@@ -280,7 +288,6 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
     manifest_path = source.parent / "manifest.json"
     if {row["dimension"] for row in examples} != set(DIMENSIONS):
         raise ValueError("Training split must contain all six rubric dimensions")
-
     fit_rows, validation_rows, fit_ideas, validation_ideas = _idea_split(
         examples,
         seed=arguments.seed,
@@ -291,12 +298,39 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
             f"Fit split has {len(fit_rows)} examples after holding out validation ideas; "
             f"at least {arguments.minimum_train_examples} are required"
         )
+    return _PreparedTraining(
+        source=source,
+        examples=examples,
+        manifest=manifest,
+        manifest_path=manifest_path,
+        fit_rows=fit_rows,
+        validation_rows=validation_rows,
+        fit_ideas=fit_ideas,
+        validation_ideas=validation_ideas,
+    )
+
+
+def _prepare_model_setup(
+    arguments: argparse.Namespace,
+    data: _PreparedTraining,
+    torch: Any,
+) -> _TrainingSetup:
+    from peft import (
+        LoraConfig,
+        TaskType,
+        get_peft_model,
+    )
+    from transformers import (
+        AutoModelForCausalLM,
+        AutoTokenizer,
+        set_seed,
+    )
+
     set_seed(arguments.seed)
     device = _training_device(arguments.device, torch)
     if arguments.qlora_4bit and device != "cuda":
         raise RuntimeError("4-bit QLoRA requires a compatible CUDA device")
     hardware = _hardware_snapshot(device, torch)
-
     tokenizer = AutoTokenizer.from_pretrained(
         arguments.model_name,
         use_fast=True,
@@ -304,20 +338,18 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
     )
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
-
     train_rows = _encode_rows(
-        fit_rows,
+        data.fit_rows,
         tokenizer,
         max_length=arguments.max_length,
         max_target_tokens=arguments.max_target_tokens,
     )
     eval_rows = _encode_rows(
-        validation_rows,
+        data.validation_rows,
         tokenizer,
         max_length=arguments.max_length,
         max_target_tokens=arguments.max_target_tokens,
     )
-
     dtype = torch.float16 if device == "cuda" else torch.float32
     model_arguments = {
         "torch_dtype": dtype,
@@ -326,6 +358,7 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
         "revision": arguments.model_revision,
     }
     if arguments.qlora_4bit:
+        from peft import prepare_model_for_kbit_training
         from transformers import BitsAndBytesConfig
 
         model_arguments["quantization_config"] = BitsAndBytesConfig(
@@ -341,7 +374,7 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
     )
     base_model_commit = getattr(model.config, "_commit_hash", None)
     if (
-        manifest.get("provisional") is not True
+        data.manifest.get("provisional") is not True
         and base_model_commit != arguments.model_revision
     ):
         raise RuntimeError(
@@ -349,11 +382,8 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
         )
     if device == "cuda" and not arguments.qlora_4bit:
         _check_cuda_memory(model, torch)
-
     model.config.use_cache = False
     if arguments.qlora_4bit:
-        from peft import prepare_model_for_kbit_training
-
         model = prepare_model_for_kbit_training(
             model,
             use_gradient_checkpointing=arguments.gradient_checkpointing,
@@ -364,15 +394,6 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
             gradient_checkpointing_kwargs={"use_reentrant": False}
         )
         model.enable_input_require_grads()
-    target_modules = [
-        "q_proj",
-        "k_proj",
-        "v_proj",
-        "o_proj",
-        "gate_proj",
-        "up_proj",
-        "down_proj",
-    ]
     model = get_peft_model(
         model,
         LoraConfig(
@@ -380,7 +401,15 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
             r=arguments.lora_rank,
             lora_alpha=arguments.lora_alpha,
             lora_dropout=arguments.lora_dropout,
-            target_modules=target_modules,
+            target_modules=[
+                "q_proj",
+                "k_proj",
+                "v_proj",
+                "o_proj",
+                "gate_proj",
+                "up_proj",
+                "down_proj",
+            ],
         ),
     )
     initial_adapter_weights = (
@@ -392,11 +421,19 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
         if arguments.max_steps > 0
         else []
     )
-    output_dir = resolve_workspace_path(
-        arguments.output_dir,
-        path_name="output_dir",
+    return _TrainingSetup(
+        model=model,
+        tokenizer=tokenizer,
+        device=device,
+        hardware=hardware,
+        base_model_commit=base_model_commit,
+        train_rows=train_rows,
+        eval_rows=eval_rows,
+        initial_adapter_weights=initial_adapter_weights,
     )
-    output_dir.mkdir(parents=True, exist_ok=True)
+
+
+def _capture_source_state() -> tuple[str, bytes, str]:
     try:
         source_commit = subprocess.run(
             ["git", "rev-parse", "HEAD"],
@@ -420,7 +457,16 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
         ).stdout
     except (OSError, subprocess.CalledProcessError) as error:
         raise RuntimeError("Could not record the training source state") from error
-    (output_dir / "source.patch").write_bytes(source_diff)
+    return source_commit, source_diff, source_status
+
+
+def _build_trainer(
+    arguments: argparse.Namespace,
+    setup: _TrainingSetup,
+    output_dir: Path,
+) -> Any:
+    from transformers import Trainer, TrainingArguments
+
     warmup_ratio = 0.0 if arguments.max_steps > 0 else 0.05
     training_args = TrainingArguments(
         output_dir=str(output_dir / "checkpoints"),
@@ -433,7 +479,7 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
         warmup_ratio=warmup_ratio,
         weight_decay=0.01,
         lr_scheduler_type="cosine",
-        fp16=device == "cuda",
+        fp16=setup.device == "cuda",
         gradient_checkpointing=arguments.gradient_checkpointing,
         gradient_checkpointing_kwargs=(
             {"use_reentrant": False}
@@ -451,16 +497,68 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
         report_to="none",
         seed=arguments.seed,
         data_seed=arguments.seed,
-        dataloader_pin_memory=device == "cuda",
+        dataloader_pin_memory=setup.device == "cuda",
         optim="paged_adamw_8bit" if arguments.qlora_4bit else "adamw_torch",
     )
-    trainer = Trainer(
-        model=model,
+    return Trainer(
+        model=setup.model,
         args=training_args,
-        train_dataset=train_rows,
-        eval_dataset=eval_rows,
-        data_collator=_CausalCollator(tokenizer),
+        train_dataset=setup.train_rows,
+        eval_dataset=setup.eval_rows,
+        data_collator=_CausalCollator(setup.tokenizer),
     )
+
+
+def _verify_feasibility_run(
+    trainer: Any,
+    setup: _TrainingSetup,
+    arguments: argparse.Namespace,
+    torch: Any,
+    gradient_state: dict[str, bool],
+) -> dict[str, Any]:
+    losses = [row["loss"] for row in trainer.state.log_history if "loss" in row]
+    updated_weights = [
+        parameter
+        for parameter in setup.model.parameters()
+        if parameter.requires_grad
+    ]
+    if trainer.state.global_step != arguments.max_steps:
+        raise RuntimeError(
+            "Feasibility run did not complete its requested optimizer step"
+        )
+    if not losses or not all(math.isfinite(loss) for loss in losses):
+        raise RuntimeError("Feasibility run did not produce finite training loss")
+    if not gradient_state["seen"] or not gradient_state["finite"]:
+        raise RuntimeError("Feasibility run did not produce finite gradients")
+    if len(updated_weights) != len(setup.initial_adapter_weights) or not any(
+        not torch.equal(parameter.detach(), initial)
+        for parameter, initial in zip(
+            updated_weights,
+            setup.initial_adapter_weights,
+            strict=True,
+        )
+    ):
+        raise RuntimeError("Feasibility run did not update LoRA parameters")
+    if not all(
+        bool(torch.isfinite(parameter).all().item())
+        for parameter in updated_weights
+    ):
+        raise RuntimeError("Feasibility run produced non-finite LoRA parameters")
+    return {
+        "optimizer_steps": trainer.state.global_step,
+        "finite_loss": True,
+        "finite_gradients": True,
+        "adapter_parameters_updated": True,
+        "finite_adapter_parameters": True,
+    }
+
+
+def _execute_training(
+    trainer: Any,
+    setup: _TrainingSetup,
+    arguments: argparse.Namespace,
+    torch: Any,
+) -> dict[str, Any] | None:
     gradient_state = {"seen": False, "finite": True}
     if arguments.max_steps > 0:
         def verify_gradient(gradient: Any) -> Any:
@@ -471,65 +569,44 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
             )
             return gradient
 
-        for parameter in model.parameters():
+        for parameter in setup.model.parameters():
             if parameter.requires_grad:
                 parameter.register_hook(verify_gradient)
-
     trainer.train()
-    feasibility_checks = None
     if arguments.max_steps > 0:
-        losses = [
-            row["loss"]
-            for row in trainer.state.log_history
-            if "loss" in row
-        ]
-        updated_weights = [
-            parameter
-            for parameter in model.parameters()
-            if parameter.requires_grad
-        ]
-        if trainer.state.global_step != arguments.max_steps:
-            raise RuntimeError(
-                "Feasibility run did not complete its requested optimizer step"
-            )
-        if not losses or not all(math.isfinite(loss) for loss in losses):
-            raise RuntimeError("Feasibility run did not produce finite training loss")
-        if not gradient_state["seen"] or not gradient_state["finite"]:
-            raise RuntimeError("Feasibility run did not produce finite gradients")
-        if len(updated_weights) != len(initial_adapter_weights) or not any(
-            not torch.equal(parameter.detach(), initial)
-            for parameter, initial in zip(
-                updated_weights,
-                initial_adapter_weights,
-                strict=True,
-            )
-        ):
-            raise RuntimeError("Feasibility run did not update LoRA parameters")
-        if not all(
-            bool(torch.isfinite(parameter).all().item())
-            for parameter in updated_weights
-        ):
-            raise RuntimeError("Feasibility run produced non-finite LoRA parameters")
-        feasibility_checks = {
-            "optimizer_steps": trainer.state.global_step,
-            "finite_loss": True,
-            "finite_gradients": True,
-            "adapter_parameters_updated": True,
-            "finite_adapter_parameters": True,
-        }
+        return _verify_feasibility_run(
+            trainer,
+            setup,
+            arguments,
+            torch,
+            gradient_state,
+        )
+    return None
 
+
+def _persist_training_run(
+    arguments: argparse.Namespace,
+    data: _PreparedTraining,
+    setup: _TrainingSetup,
+    output_dir: Path,
+    trainer: Any,
+    source_state: tuple[str, bytes, str],
+    feasibility_checks: dict[str, Any] | None,
+    torch: Any,
+) -> dict[str, Any]:
+    source_commit, source_diff, source_status = source_state
     trainer.save_model(str(output_dir / "adapter"))
-    tokenizer.save_pretrained(output_dir / "adapter")
+    setup.tokenizer.save_pretrained(output_dir / "adapter")
     trainer.save_state()
 
     adapter_dir = output_dir / "adapter"
-    train_bytes = source.read_bytes()
-    test_source = source.parent / "test.jsonl"
+    train_bytes = data.source.read_bytes()
+    test_source = data.source.parent / "test.jsonl"
     test_bytes = test_source.read_bytes() if test_source.is_file() else b""
     dataset_source = PROJECT_ROOT / "eval" / "scorer-labelled-set.jsonl"
     dataset_bytes = dataset_source.read_bytes() if dataset_source.is_file() else b""
 
-    if manifest.get("provisional") is True:
+    if data.manifest.get("provisional") is True:
         training_mode = "provisional"
     elif arguments.max_steps > 0:
         training_mode = "feasibility"
@@ -544,13 +621,13 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
         "source_worktree_dirty": bool(source_status.strip()),
         "base_model": arguments.model_name,
         "requested_model_revision": arguments.model_revision,
-        "base_model_commit": base_model_commit,
+        "base_model_commit": setup.base_model_commit,
         "dataset_file": str(dataset_source),
         "dataset_sha256": (
             hashlib.sha256(dataset_bytes).hexdigest() if dataset_bytes else None
         ),
         "training_manifest_sha256": hashlib.sha256(
-            manifest_path.read_bytes()
+            data.manifest_path.read_bytes()
         ).hexdigest(),
         "training_data_sha256": hashlib.sha256(train_bytes).hexdigest(),
         "test_data_sha256": (
@@ -559,17 +636,17 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
         "prepared_splits_sha256": hashlib.sha256(
             train_bytes + b"\0" + test_bytes
         ).hexdigest(),
-        "train_examples_before_validation_split": len(examples),
+        "train_examples_before_validation_split": len(data.examples),
         "minimum_fit_examples": arguments.minimum_train_examples,
-        "fit_examples": len(fit_rows),
-        "validation_examples": len(validation_rows),
-        "fit_idea_ids": fit_ideas,
-        "validation_idea_ids": validation_ideas,
+        "fit_examples": len(data.fit_rows),
+        "validation_examples": len(data.validation_rows),
+        "fit_idea_ids": data.fit_ideas,
+        "validation_idea_ids": data.validation_ideas,
         "seed": arguments.seed,
         "validation_fraction_by_idea": arguments.validation_fraction,
-        "device": device,
-        "gpu_name": torch.cuda.get_device_name(0) if device == "cuda" else None,
-        "hardware": hardware,
+        "device": setup.device,
+        "gpu_name": torch.cuda.get_device_name(0) if setup.device == "cuda" else None,
+        "hardware": setup.hardware,
         "torch_version": torch.__version__,
         "torch_cuda_version": torch.version.cuda,
         "transformers_version": importlib.metadata.version("transformers"),
@@ -592,7 +669,7 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
         "epochs": arguments.epochs,
         "max_steps": arguments.max_steps,
         "learning_rate": arguments.learning_rate,
-        "warmup_ratio": warmup_ratio,
+        "warmup_ratio": 0.0 if arguments.max_steps > 0 else 0.05,
         "batch_size": 1,
         "gradient_accumulation_steps": arguments.gradient_accumulation_steps,
         "max_length": arguments.max_length,
@@ -614,7 +691,7 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
         **training_provenance,
         "adapter_path": "adapter",
         "source_patch_file": "source.patch",
-        "training_data": str(source),
+        "training_data": str(data.source),
         "training_provenance_sha256": hashlib.sha256(provenance_bytes).hexdigest(),
         "adapter_sha256": hash_directory_contents(adapter_dir),
     }
@@ -623,6 +700,39 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
         encoding="utf-8",
     )
     return model_config
+
+
+def _train(arguments: argparse.Namespace) -> dict[str, Any]:
+    if arguments.minimum_train_examples < MINIMUM_TRAIN_EXAMPLES:
+        raise ValueError(
+            f"minimum_train_examples must be at least {MINIMUM_TRAIN_EXAMPLES}"
+        )
+    if arguments.qlora_4bit and not arguments.model_revision:
+        raise ValueError("4-bit QLoRA requires a pinned model revision")
+
+    import torch
+    data = _prepare_training_data(arguments)
+    setup = _prepare_model_setup(arguments, data, torch)
+    output_dir = resolve_workspace_path(
+        arguments.output_dir,
+        path_name="output_dir",
+    )
+    output_dir.mkdir(parents=True, exist_ok=True)
+    source_state = _capture_source_state()
+    _, source_diff, _ = source_state
+    (output_dir / "source.patch").write_bytes(source_diff)
+    trainer = _build_trainer(arguments, setup, output_dir)
+    feasibility_checks = _execute_training(trainer, setup, arguments, torch)
+    return _persist_training_run(
+        arguments,
+        data,
+        setup,
+        output_dir,
+        trainer,
+        source_state,
+        feasibility_checks,
+        torch,
+    )
 
 
 def main() -> None:
