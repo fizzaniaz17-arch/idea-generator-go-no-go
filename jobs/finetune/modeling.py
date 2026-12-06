@@ -43,20 +43,6 @@ _PROFILE_FIELDS = {
 }
 
 
-def resolve_workspace_path(
-    path: str | Path,
-    *,
-    workspace_root: str | Path = PROJECT_ROOT,
-    path_name: str = "path",
-) -> Path:
-    root = Path(workspace_root).resolve()
-    supplied = Path(path)
-    resolved = (root / supplied).resolve() if not supplied.is_absolute() else supplied.resolve()
-    if not resolved.is_relative_to(root):
-        raise ValueError(f"{path_name} must resolve inside the workspace root")
-    return resolved
-
-
 def hash_directory_contents(directory: str | Path) -> str:
     supplied = Path(directory)
     if supplied.is_symlink() or not supplied.is_dir():
@@ -79,6 +65,22 @@ def hash_directory_contents(directory: str | Path) -> str:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
     return digest.hexdigest()
+
+
+def resolve_workspace_path(
+    path: str | Path,
+    *,
+    workspace_root: str | Path = PROJECT_ROOT,
+    path_name: str = "path",
+) -> Path:
+    root = Path(workspace_root).resolve()
+    supplied = Path(path)
+    resolved = (root / supplied).resolve() if not supplied.is_absolute() else supplied.resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError as error:
+        raise ValueError(f"{path_name} must resolve inside the workspace root") from error
+    return resolved
 
 
 def load_rubric(dimension: str) -> dict[str, Any]:
@@ -240,14 +242,19 @@ def load_model_and_tokenizer(
     adapter_path: str | Path | None = None,
     device: str = "auto",
     revision: str | None = None,
+    quantization: str | None = None,
 ) -> tuple[Any, Any, Any]:
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
+    if quantization not in {None, "bnb-nf4"}:
+        raise ValueError(f"Unsupported model quantization: {quantization}")
     if device == "auto":
         device = "cuda" if torch.cuda.is_available() else "cpu"
     if device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA was requested but is not available in this PyTorch build")
+    if quantization == "bnb-nf4" and device != "cuda":
+        raise ValueError("NF4 quantization requires a CUDA device")
 
     tokenizer = AutoTokenizer.from_pretrained(
         model_name,
@@ -257,18 +264,29 @@ def load_model_and_tokenizer(
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
     dtype = torch.float16 if device == "cuda" else torch.float32
-    model = AutoModelForCausalLM.from_pretrained(
-        model_name,
-        torch_dtype=dtype,
-        low_cpu_mem_usage=True,
-        use_safetensors=True,
-        revision=revision,
-    )
+    model_arguments = {
+        "torch_dtype": dtype,
+        "low_cpu_mem_usage": True,
+        "use_safetensors": True,
+        "revision": revision,
+    }
+    if quantization == "bnb-nf4":
+        from transformers import BitsAndBytesConfig
+
+        model_arguments["quantization_config"] = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_compute_dtype=torch.float16,
+        )
+        model_arguments["device_map"] = {"": torch.cuda.current_device()}
+    model = AutoModelForCausalLM.from_pretrained(model_name, **model_arguments)
     if adapter_path is not None:
         from peft import PeftModel
 
         model = PeftModel.from_pretrained(model, adapter_path)
-    model.to(device)
+    if quantization is None:
+        model.to(device)
     model.eval()
     return model, tokenizer, torch.device(device)
 

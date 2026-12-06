@@ -4,6 +4,7 @@ import json
 import math
 import statistics
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -11,14 +12,35 @@ from jobs.finetune.modeling import (
     DIMENSIONS,
     PROJECT_ROOT,
     generate_prediction,
+    hash_directory_contents,
     load_model_and_tokenizer,
     parse_prediction,
     resolve_workspace_path,
 )
 from jobs.finetune.prepare_dataset import (
     MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES,
+    MINIMUM_TRAIN_EXAMPLES,
     load_examples,
 )
+
+
+@dataclass(frozen=True)
+class _VerifiedAdapterProvenance:
+    config: dict[str, Any]
+    training_config_sha256: str
+
+
+@dataclass(frozen=True)
+class _EvaluationPaths:
+    test_file: Path
+    adapter_path: Path | None
+    training_config_path: Path | None
+
+
+@dataclass(frozen=True)
+class _EvaluationHashes:
+    test_data_sha256: str
+    training_config_sha256: str | None
 
 
 def _metrics(rows: list[dict[str, Any]], predictions: list[dict[str, Any]]) -> dict[str, Any]:
@@ -117,12 +139,14 @@ def _evaluate_one(
     device: str,
     model_revision: str | None,
     max_new_tokens: int,
+    quantization: str | None,
 ) -> dict[str, Any]:
     model, tokenizer, torch_device = load_model_and_tokenizer(
         base_model,
         adapter_path=adapter_path,
         device=device,
         revision=model_revision,
+        quantization=quantization,
     )
     predictions: list[dict[str, Any]] = []
     for row in rows:
@@ -153,18 +177,273 @@ def _evaluate_one(
     return results
 
 
-def evaluate(
+def _verify_official_adapter_provenance(
+    adapter_path: Path,
+    training_config_path: Path,
     test_file: Path,
     *,
     base_model: str,
     model_revision: str | None,
+    workspace_root: Path,
+) -> _VerifiedAdapterProvenance:
+    root = Path(workspace_root).resolve()
+    training_config_path = training_config_path.resolve()
+    try:
+        training_config_path.relative_to(root)
+    except ValueError as error:
+        raise ValueError(
+            "training_config_path must resolve inside the workspace root"
+        ) from error
+    config_bytes = training_config_path.read_bytes()
+    config = json.loads(config_bytes)
+    _validate_provenance_identity(config, base_model, model_revision)
+    _verify_adapter_artifacts(
+        config,
+        adapter_path,
+        training_config_path,
+        workspace_root,
+    )
+    manifest, train_rows, test_rows = _load_provenance_splits(
+        config,
+        test_file,
+        workspace_root,
+    )
+    train_ideas = _verify_split_rows(manifest, train_rows, test_rows)
+    _verify_fit_validation_split(config, train_rows, train_ideas)
+    return _VerifiedAdapterProvenance(
+        config=config,
+        training_config_sha256=hashlib.sha256(config_bytes).hexdigest(),
+    )
+
+
+def _validate_provenance_identity(
+    config: Any,
+    base_model: str,
+    model_revision: str | None,
+) -> None:
+    if (
+        not isinstance(config, dict)
+        or config.get("schema_version") != 1
+        or config.get("training_mode") != "official"
+    ):
+        raise ValueError("Adapter provenance is not from a complete official training run")
+    if config.get("base_model") != base_model:
+        raise ValueError("Adapter provenance base model does not match evaluation")
+    if (
+        not isinstance(model_revision, str)
+        or len(model_revision) != 40
+        or any(character not in "0123456789abcdef" for character in model_revision)
+        or config.get("base_model_commit") != model_revision
+        or config.get("requested_model_revision") != model_revision
+    ):
+        raise ValueError("Adapter provenance model revision does not match evaluation")
+    source_commit = config.get("source_commit")
+    if not isinstance(source_commit, str) or (
+        len(source_commit) != 40
+        or any(character not in "0123456789abcdef" for character in source_commit)
+    ):
+        raise ValueError("Adapter provenance must contain a full source commit SHA")
+
+
+def _verify_adapter_artifacts(
+    config: dict[str, Any],
+    adapter_path: Path,
+    training_config_path: Path,
+    workspace_root: Path,
+) -> None:
+    expected_adapter_path = resolve_workspace_path(
+        training_config_path.parent / str(config.get("adapter_path", "")),
+        workspace_root=workspace_root,
+        path_name="adapter_path",
+    )
+    if adapter_path != expected_adapter_path:
+        raise ValueError("Adapter path does not match training provenance")
+    if hash_directory_contents(adapter_path) != config.get("adapter_sha256"):
+        raise ValueError("Adapter files do not match the recorded SHA-256")
+
+    provenance_path = adapter_path / "training_provenance.json"
+    provenance_bytes = provenance_path.read_bytes()
+    if hashlib.sha256(provenance_bytes).hexdigest() != config.get(
+        "training_provenance_sha256"
+    ):
+        raise ValueError("Adapter training provenance file hash does not match")
+    provenance = json.loads(provenance_bytes)
+    if not isinstance(provenance, dict) or provenance.get("schema_version") != 1:
+        raise ValueError("Adapter training provenance must use schema version 1")
+    for key in (
+        "training_run_id",
+        "training_mode",
+        "source_commit",
+        "source_diff_sha256",
+        "source_worktree_dirty",
+        "base_model",
+        "requested_model_revision",
+        "base_model_commit",
+        "dataset_sha256",
+        "training_data_sha256",
+        "test_data_sha256",
+        "training_manifest_sha256",
+        "prepared_splits_sha256",
+    ):
+        if provenance.get(key) != config.get(key):
+            raise ValueError(f"Adapter provenance field '{key}' does not match")
+    source_patch_value = config.get("source_patch_file")
+    if not isinstance(source_patch_value, str):
+        raise ValueError("Adapter provenance must reference its source patch")
+    source_patch = resolve_workspace_path(
+        training_config_path.parent / source_patch_value,
+        workspace_root=workspace_root,
+        path_name="source_patch_file",
+    )
+    if hashlib.sha256(source_patch.read_bytes()).hexdigest() != config.get(
+        "source_diff_sha256"
+    ):
+        raise ValueError("Training source patch does not match adapter provenance")
+
+
+def _load_provenance_splits(
+    config: dict[str, Any],
+    test_file: Path,
+    workspace_root: Path,
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    training_data = config.get("training_data")
+    dataset_file_value = config.get("dataset_file")
+    if not isinstance(training_data, str) or not isinstance(dataset_file_value, str):
+        raise ValueError("Adapter provenance must reference its dataset and train JSONL")
+    train_file = resolve_workspace_path(
+        training_data,
+        workspace_root=workspace_root,
+        path_name="training_data",
+    )
+    if train_file.name != "train.jsonl":
+        raise ValueError("Adapter provenance must reference prepared train.jsonl")
+    prepared_dir = train_file.parent
+    manifest_path = resolve_workspace_path(
+        prepared_dir / "manifest.json",
+        workspace_root=workspace_root,
+        path_name="training_manifest",
+    )
+    prepared_test_file = resolve_workspace_path(
+        prepared_dir / "test.jsonl",
+        workspace_root=workspace_root,
+        path_name="test_file",
+    )
+    if test_file != prepared_test_file.resolve():
+        raise ValueError("Evaluation must use the exact prepared test.jsonl")
+    if hashlib.sha256(train_file.read_bytes()).hexdigest() != config.get(
+        "training_data_sha256"
+    ):
+        raise ValueError("Training JSONL does not match adapter provenance")
+    if hashlib.sha256(prepared_test_file.read_bytes()).hexdigest() != config.get(
+        "test_data_sha256"
+    ):
+        raise ValueError("Held-out JSONL does not match adapter provenance")
+    if hashlib.sha256(manifest_path.read_bytes()).hexdigest() != config.get(
+        "training_manifest_sha256"
+    ):
+        raise ValueError("Split manifest does not match adapter provenance")
+    if hashlib.sha256(
+        train_file.read_bytes() + b"\0" + prepared_test_file.read_bytes()
+    ).hexdigest() != config.get("prepared_splits_sha256"):
+        raise ValueError("Prepared train/test files do not match dataset provenance")
+    dataset_file = resolve_workspace_path(
+        dataset_file_value,
+        workspace_root=workspace_root,
+        path_name="dataset_file",
+    )
+    if hashlib.sha256(dataset_file.read_bytes()).hexdigest() != config.get(
+        "dataset_sha256"
+    ):
+        raise ValueError("Source dataset does not match adapter provenance")
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise ValueError("Prepared split manifest must be a JSON object")
+    if manifest.get("provisional") is True:
+        raise ValueError("Provisional adapters cannot be used for official evaluation")
+    train_rows = load_examples(train_file)
+    test_rows = load_examples(prepared_test_file)
+    return manifest, train_rows, test_rows
+
+
+def _verify_split_rows(
+    manifest: dict[str, Any],
+    train_rows: list[dict[str, Any]],
+    test_rows: list[dict[str, Any]],
+) -> set[str]:
+    train_ideas = {row["idea_id"] for row in train_rows}
+    test_ideas = {row["idea_id"] for row in test_rows}
+    for split_name, split_rows in (("training", train_rows), ("held-out", test_rows)):
+        dimensions_by_idea: dict[str, set[str]] = {}
+        for row in split_rows:
+            dimensions_by_idea.setdefault(row["idea_id"], set()).add(row["dimension"])
+        if any(dimensions != set(DIMENSIONS) for dimensions in dimensions_by_idea.values()):
+            raise ValueError(f"Every {split_name} idea must contain all six dimensions")
+    reviewed_test = sum(row["human_checked"] is True for row in test_rows)
+    if len(train_rows) < MINIMUM_TRAIN_EXAMPLES:
+        raise ValueError("Adapter training data is below the 300-record minimum")
+    if reviewed_test < MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES:
+        raise ValueError("Adapter held-out data is below the 60-reviewed-record minimum")
+    if any(row["human_checked"] for row in train_rows):
+        raise ValueError("Official training JSONL contains human-reviewed test labels")
+    if train_ideas.intersection(test_ideas):
+        raise ValueError("Training and held-out idea IDs overlap")
+    if train_ideas != set(manifest.get("train_idea_ids", [])):
+        raise ValueError("Training idea IDs do not match the split manifest")
+    if test_ideas != set(manifest.get("test_idea_ids", [])):
+        raise ValueError("Held-out idea IDs do not match the split manifest")
+    if manifest.get("train_examples") != len(train_rows):
+        raise ValueError("Training row count does not match the split manifest")
+    if manifest.get("test_examples") != len(test_rows):
+        raise ValueError("Held-out row count does not match the split manifest")
+    if manifest.get("human_checked_test_examples") != reviewed_test:
+        raise ValueError("Reviewed held-out count does not match the split manifest")
+    return train_ideas
+
+
+def _verify_fit_validation_split(
+    config: dict[str, Any],
+    train_rows: list[dict[str, Any]],
+    train_ideas: set[str],
+) -> None:
+    fit_idea_ids = config.get("fit_idea_ids")
+    validation_idea_ids = config.get("validation_idea_ids")
+    if (
+        not isinstance(fit_idea_ids, list)
+        or not all(isinstance(idea_id, str) for idea_id in fit_idea_ids)
+        or not isinstance(validation_idea_ids, list)
+        or not all(isinstance(idea_id, str) for idea_id in validation_idea_ids)
+    ):
+        raise ValueError("Adapter provenance has invalid training idea IDs")
+    fit_ideas = set(fit_idea_ids)
+    validation_ideas = set(validation_idea_ids)
+    fit_examples = config.get("fit_examples")
+    validation_examples = config.get("validation_examples")
+    minimum_fit_examples = config.get("minimum_fit_examples")
+    if any(
+        isinstance(value, bool) or not isinstance(value, int)
+        for value in (fit_examples, validation_examples, minimum_fit_examples)
+    ):
+        raise ValueError("Adapter provenance has invalid training split counts")
+    if (
+        config.get("train_examples_before_validation_split") != len(train_rows)
+        or fit_examples < MINIMUM_TRAIN_EXAMPLES
+        or minimum_fit_examples < MINIMUM_TRAIN_EXAMPLES
+        or fit_examples + validation_examples != len(train_rows)
+        or fit_ideas.intersection(validation_ideas)
+        or fit_ideas.union(validation_ideas) != train_ideas
+    ):
+        raise ValueError("Training fit/validation split does not meet the official minimum")
+
+
+def _resolve_evaluation_paths(
+    test_file: Path,
     adapter_path: Path | None,
+    training_config_path: Path | None,
     output_file: Path,
-    device: str,
     minimum_human_checked: int,
-    max_new_tokens: int,
-    workspace_root: Path = PROJECT_ROOT,
-) -> dict[str, Any]:
+    workspace_root: Path,
+) -> tuple[Path, Path | None, Path | None, Path]:
     if minimum_human_checked < MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES:
         raise ValueError(
             "minimum_human_checked must be at least "
@@ -187,6 +466,23 @@ def evaluate(
             workspace_root=workspace_root,
             path_name="adapter_path",
         )
+    if training_config_path is None and adapter_path is not None:
+        raise ValueError("Adapter evaluation requires its training_config.json")
+    if training_config_path is not None and adapter_path is None:
+        raise ValueError("A training config is only valid when evaluating an adapter")
+    if training_config_path is not None:
+        training_config_path = resolve_workspace_path(
+            training_config_path,
+            workspace_root=workspace_root,
+            path_name="training_config_path",
+        )
+    return test_file, adapter_path, training_config_path, output_file
+
+
+def _load_reviewed_rows(
+    test_file: Path,
+    minimum_human_checked: int,
+) -> tuple[list[dict[str, Any]], int]:
     examples = load_examples(test_file)
     rows = [example for example in examples if example["human_checked"]]
     if {row["dimension"] for row in rows} != set(DIMENSIONS):
@@ -198,65 +494,98 @@ def evaluate(
             f"Test split has {len(rows)} human-checked examples; "
             f"at least {minimum_human_checked} are required"
         )
+    return rows, len(examples)
 
-    started = time.perf_counter()
-    base_results = _evaluate_one(
-        rows,
+
+def _verified_quantization(
+    adapter_path: Path | None,
+    training_config_path: Path | None,
+    test_file: Path,
+    *,
+    base_model: str,
+    model_revision: str | None,
+    workspace_root: Path,
+) -> tuple[_VerifiedAdapterProvenance | None, str | None]:
+    if adapter_path is None or training_config_path is None:
+        return None, None
+    training_config = _verify_official_adapter_provenance(
+        adapter_path,
+        training_config_path,
+        test_file,
         base_model=base_model,
-        adapter_path=None,
-        device=device,
         model_revision=model_revision,
-        max_new_tokens=max_new_tokens,
+        workspace_root=workspace_root,
     )
-    finetuned_results = (
-        _evaluate_one(
-            rows,
-            base_model=base_model,
-            adapter_path=adapter_path,
-            device=device,
-            model_revision=model_revision,
-            max_new_tokens=max_new_tokens,
-        )
-        if adapter_path is not None
-        else None
-    )
-    comparison = None
-    if finetuned_results is not None:
-        comparison = {
-            "mae_delta_finetuned_minus_base": (
-                finetuned_results["mae"] - base_results["mae"]
-                if finetuned_results["mae"] is not None and base_results["mae"] is not None
-                else None
-            ),
-            "rmse_delta_finetuned_minus_base": (
-                finetuned_results["rmse"] - base_results["rmse"]
-                if finetuned_results["rmse"] is not None and base_results["rmse"] is not None
-                else None
-            ),
-            "valid_json_rate_delta_finetuned_minus_base": (
-                finetuned_results["valid_json_rate"] - base_results["valid_json_rate"]
-            ),
-            "evidence_id_precision_delta_finetuned_minus_base": (
-                finetuned_results["evidence_id_precision"]
-                - base_results["evidence_id_precision"]
-                if (
-                    finetuned_results["evidence_id_precision"] is not None
-                    and base_results["evidence_id_precision"] is not None
-                )
-                else None
-            ),
-        }
-    report = {
-        "test_file": str(test_file.resolve()),
-        "test_rows_total": len(examples),
+    quantization_config = training_config.config.get("quantization")
+    if quantization_config is None:
+        return training_config, None
+    if (
+        not isinstance(quantization_config, dict)
+        or quantization_config.get("type") != "bitsandbytes-nf4"
+        or quantization_config.get("double_quant") is not True
+        or quantization_config.get("compute_dtype") != "float16"
+    ):
+        raise ValueError("Unsupported or mismatched adapter quantization metadata")
+    return training_config, "bnb-nf4"
+
+
+def _compare_results(
+    base_results: dict[str, Any],
+    finetuned_results: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if finetuned_results is None:
+        return None
+
+    def delta(metric: str) -> float | None:
+        base_value = base_results[metric]
+        finetuned_value = finetuned_results[metric]
+        if base_value is None or finetuned_value is None:
+            return None
+        return finetuned_value - base_value
+
+    return {
+        "mae_delta_finetuned_minus_base": delta("mae"),
+        "rmse_delta_finetuned_minus_base": delta("rmse"),
+        "valid_json_rate_delta_finetuned_minus_base": delta("valid_json_rate"),
+        "evidence_id_precision_delta_finetuned_minus_base": delta(
+            "evidence_id_precision"
+        ),
+    }
+
+
+def _build_evaluation_report(
+    paths: _EvaluationPaths,
+    example_count: int,
+    rows: list[dict[str, Any]],
+    base_model: str,
+    model_revision: str | None,
+    base_results: dict[str, Any],
+    training_config: dict[str, Any] | None,
+    quantization: str | None,
+    finetuned_results: dict[str, Any] | None,
+    comparison: dict[str, Any] | None,
+    hashes: _EvaluationHashes,
+    started: float,
+) -> dict[str, Any]:
+    return {
+        "test_file": str(paths.test_file),
+        "test_rows_total": example_count,
         "test_examples": len(rows),
         "all_human_checked": True,
-        "unchecked_test_rows_excluded": len(examples) - len(rows),
+        "unchecked_test_rows_excluded": example_count - len(rows),
         "base_model": base_model,
         "base_model_revision": model_revision,
-        "test_data_sha256": hashlib.sha256(test_file.read_bytes()).hexdigest(),
+        "test_data_sha256": hashes.test_data_sha256,
         "base_model_results": base_results,
-        "adapter_path": str(adapter_path.resolve()) if adapter_path else None,
+        "adapter_path": str(paths.adapter_path) if paths.adapter_path else None,
+        "training_config_path": (
+            str(paths.training_config_path) if paths.training_config_path else None
+        ),
+        "training_config_sha256": hashes.training_config_sha256,
+        "adapter_sha256": (
+            training_config.get("adapter_sha256") if training_config else None
+        ),
+        "quantization": quantization,
         "finetuned_model_results": finetuned_results,
         "comparison": comparison,
         "elapsed_seconds": time.perf_counter() - started,
@@ -266,6 +595,115 @@ def evaluate(
             "Local open-model inference cost is not estimated; cost_per_score_usd is null.",
         ],
     }
+
+
+def evaluate(
+    test_file: Path,
+    *,
+    base_model: str,
+    model_revision: str | None,
+    adapter_path: Path | None,
+    training_config_path: Path | None = None,
+    output_file: Path,
+    device: str,
+    minimum_human_checked: int,
+    max_new_tokens: int,
+    workspace_root: Path = PROJECT_ROOT,
+) -> dict[str, Any]:
+    test_file, adapter_path, training_config_path, output_file = _resolve_evaluation_paths(
+        test_file,
+        adapter_path,
+        training_config_path,
+        output_file,
+        minimum_human_checked,
+        workspace_root,
+    )
+    root = Path(workspace_root).resolve()
+    test_file = test_file.resolve()
+    output_file = output_file.resolve()
+    try:
+        test_file.relative_to(root)
+    except ValueError as error:
+        raise ValueError("test_file must resolve inside the workspace root") from error
+    try:
+        output_file.relative_to(root)
+    except ValueError as error:
+        raise ValueError("output_file must resolve inside the workspace root") from error
+    if adapter_path is not None:
+        adapter_path = adapter_path.resolve()
+        try:
+            adapter_path.relative_to(root)
+        except ValueError as error:
+            raise ValueError(
+                "adapter_path must resolve inside the workspace root"
+            ) from error
+    if training_config_path is not None:
+        training_config_path = training_config_path.resolve()
+        try:
+            training_config_path.relative_to(root)
+        except ValueError as error:
+            raise ValueError(
+                "training_config_path must resolve inside the workspace root"
+            ) from error
+    rows, example_count = _load_reviewed_rows(test_file, minimum_human_checked)
+    verified_adapter, quantization = _verified_quantization(
+        adapter_path,
+        training_config_path,
+        test_file,
+        base_model=base_model,
+        model_revision=model_revision,
+        workspace_root=Path(workspace_root),
+    )
+    training_config = verified_adapter.config if verified_adapter else None
+    started = time.perf_counter()
+    test_data_sha256 = hashlib.sha256(test_file.read_bytes()).hexdigest()
+    training_config_sha256 = (
+        verified_adapter.training_config_sha256 if verified_adapter else None
+    )
+    base_results = _evaluate_one(
+        rows,
+        base_model=base_model,
+        adapter_path=None,
+        device=device,
+        model_revision=model_revision,
+        max_new_tokens=max_new_tokens,
+        quantization=quantization,
+    )
+    finetuned_results = (
+        _evaluate_one(
+            rows,
+            base_model=base_model,
+            adapter_path=adapter_path,
+            device=device,
+            model_revision=model_revision,
+            max_new_tokens=max_new_tokens,
+            quantization=quantization,
+        )
+        if adapter_path is not None
+        else None
+    )
+    comparison = _compare_results(base_results, finetuned_results)
+    report = _build_evaluation_report(
+        _EvaluationPaths(
+            test_file=test_file,
+            adapter_path=adapter_path,
+            training_config_path=training_config_path,
+        ),
+        example_count,
+        rows,
+        base_model,
+        model_revision,
+        base_results,
+        training_config,
+        quantization,
+        finetuned_results,
+        comparison,
+        _EvaluationHashes(
+            test_data_sha256=test_data_sha256,
+            training_config_sha256=training_config_sha256,
+        ),
+        started,
+    )
     output_file.parent.mkdir(parents=True, exist_ok=True)
     output_file.write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n",
@@ -282,6 +720,7 @@ def main() -> None:
     parser.add_argument("--base-model", default="TinyLlama/TinyLlama-1.1B-Chat-v1.0")
     parser.add_argument("--model-revision")
     parser.add_argument("--adapter", type=Path)
+    parser.add_argument("--training-config", type=Path)
     parser.add_argument("--output", type=Path, default=PROJECT_ROOT / "jobs/finetune/evidence/evaluation.json")
     parser.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     parser.add_argument("--minimum-human-checked", type=int, default=60)
@@ -301,6 +740,7 @@ def main() -> None:
             base_model=arguments.base_model,
             model_revision=arguments.model_revision,
             adapter_path=arguments.adapter,
+            training_config_path=arguments.training_config,
             output_file=arguments.output,
             device=arguments.device,
             minimum_human_checked=arguments.minimum_human_checked,
