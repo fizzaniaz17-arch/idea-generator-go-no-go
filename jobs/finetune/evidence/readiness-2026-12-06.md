@@ -47,6 +47,10 @@ training environment is installed or a run is attempted.
   fields; it is not scorer training data and must not be used or marked
   human-checked. There are no annotation CSV rows to audit because the CSV does
   not exist.
+- A read-only structural check of local application records found no explicit
+  human-review or annotation metadata in idea, version, run, or trace records.
+  These records are not a verified scorer-label source; no record contents were
+  copied or used.
 - No training script, intended model configuration, or scorer model evaluation
   script is present. The existing README describes these as remaining
   deliverables.
@@ -55,6 +59,8 @@ Dataset readiness cannot be established: the number of valid training rows,
 dimension coverage, evidence quality, human approval, split sizes, and
 train/test leakage are all unmeasurable without the real annotation source.
 No labels were created or changed.
+The scorer dataset owner has been assigned the unblock request in
+[issue #58](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/58).
 
 ## Validation and checks
 
