@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from jobs.finetune.evaluate_provisional import _prepare_evaluation_rows
+from jobs.finetune.evaluate_provisional import _prepare_evaluation_rows, _read_json
 from jobs.finetune.prepare_dataset import DIMENSIONS
 
 
@@ -114,7 +114,10 @@ def test_provisional_evaluation_keeps_original_and_ai_reviewed_references_separa
     dataset, manifest, audit = _write_inputs(tmp_path)
 
     original_rows, reviewed_rows, _, _ = _prepare_evaluation_rows(
-        dataset, manifest, audit
+        dataset,
+        manifest,
+        audit,
+        workspace_root=tmp_path,
     )
 
     assert len(original_rows) == len(reviewed_rows) == 6
@@ -127,11 +130,31 @@ def test_provisional_evaluation_rejects_manifest_that_claims_overlap(tmp_path):
     dataset, manifest, audit = _write_inputs(tmp_path, overlapping_manifest=True)
 
     with pytest.raises(ValueError, match="Test idea IDs do not match"):
-        _prepare_evaluation_rows(dataset, manifest, audit)
+        _prepare_evaluation_rows(
+            dataset,
+            manifest,
+            audit,
+            workspace_root=tmp_path,
+        )
 
 
 def test_provisional_evaluation_rejects_actual_idea_leakage(tmp_path):
     dataset, manifest, audit = _write_inputs(tmp_path, overlapping_rows=True)
 
     with pytest.raises(ValueError, match="Training and test idea IDs overlap"):
-        _prepare_evaluation_rows(dataset, manifest, audit)
+        _prepare_evaluation_rows(
+            dataset,
+            manifest,
+            audit,
+            workspace_root=tmp_path,
+        )
+
+
+def test_provisional_json_reader_rejects_paths_outside_workspace(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside_path = tmp_path / "outside.json"
+    outside_path.write_text("{}", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="inside the workspace root"):
+        _read_json(outside_path, workspace_root=workspace)

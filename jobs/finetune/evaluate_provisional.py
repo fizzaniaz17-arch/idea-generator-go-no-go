@@ -30,19 +30,54 @@ DEFAULT_AUDIT = (
 DEFAULT_BASE_MODEL = "TinyLlama/TinyLlama-1.1B-Chat-v1.0"
 
 
-def _read_json(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8"))
+def _read_json(
+    path: Path,
+    *,
+    workspace_root: Path = PROJECT_ROOT,
+    path_name: str = "json_path",
+) -> dict[str, Any]:
+    root = Path(workspace_root).resolve()
+    supplied = Path(path)
+    resolved = (root / supplied).resolve() if not supplied.is_absolute() else supplied.resolve()
+    if not resolved.is_relative_to(root):
+        raise ValueError(f"{path_name} must resolve inside the workspace root")
+    return json.loads(resolved.read_text(encoding="utf-8"))
 
 
 def _prepare_evaluation_rows(
     dataset_path: Path,
     manifest_path: Path,
     audit_path: Path,
+    *,
+    workspace_root: Path = PROJECT_ROOT,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
+    dataset_path = resolve_workspace_path(
+        dataset_path,
+        workspace_root=workspace_root,
+        path_name="dataset_path",
+    )
+    manifest_path = resolve_workspace_path(
+        manifest_path,
+        workspace_root=workspace_root,
+        path_name="manifest_path",
+    )
+    audit_path = resolve_workspace_path(
+        audit_path,
+        workspace_root=workspace_root,
+        path_name="audit_path",
+    )
     examples = load_examples(dataset_path)
     dataset_hash = hashlib.sha256(dataset_path.read_bytes()).hexdigest()
-    manifest = _read_json(manifest_path)
-    audit = _read_json(audit_path)
+    manifest = _read_json(
+        manifest_path,
+        workspace_root=workspace_root,
+        path_name="manifest_path",
+    )
+    audit = _read_json(
+        audit_path,
+        workspace_root=workspace_root,
+        path_name="audit_path",
+    )
     if not manifest.get("provisional") or manifest.get("evaluation_ready") is not False:
         raise ValueError("Evaluation requires a provisional, non-official split manifest")
     if manifest.get("source_sha256") != dataset_hash:
@@ -194,8 +229,14 @@ def _verify_training_config(
     training_config_path: Path,
     train_file: Path,
     manifest: dict[str, Any],
+    *,
+    workspace_root: Path = PROJECT_ROOT,
 ) -> dict[str, Any]:
-    config = _read_json(training_config_path)
+    config = _read_json(
+        training_config_path,
+        workspace_root=workspace_root,
+        path_name="training_config_path",
+    )
     train_hash = hashlib.sha256(train_file.read_bytes()).hexdigest()
     if config.get("training_data_sha256") != train_hash:
         raise ValueError("Training config does not match the provisional train file")
@@ -259,13 +300,19 @@ def evaluate_provisional(
         raise ValueError("Adapter evaluation requires its training_config.json")
 
     original_rows, audited_rows, manifest, audit = _prepare_evaluation_rows(
-        dataset_path, manifest_path, audit_path
+        dataset_path,
+        manifest_path,
+        audit_path,
+        workspace_root=workspace_root,
     )
     training_config = None
     if training_config_path is not None:
         train_file = manifest_path.parent / "train.jsonl"
         training_config = _verify_training_config(
-            training_config_path, train_file, manifest
+            training_config_path,
+            train_file,
+            manifest,
+            workspace_root=workspace_root,
         )
         if training_config.get("base_model") != base_model:
             raise ValueError("Training config base model does not match evaluation")
@@ -275,8 +322,18 @@ def evaluate_provisional(
     baseline = None
     baseline_hash = None
     if baseline_report_path is not None:
+        root = Path(workspace_root).resolve()
+        baseline_report_path = Path(baseline_report_path).resolve()
+        if not baseline_report_path.is_relative_to(root):
+            raise ValueError(
+                "baseline_report_path must resolve inside the workspace root"
+            )
         baseline_hash = hashlib.sha256(baseline_report_path.read_bytes()).hexdigest()
-        baseline = _read_json(baseline_report_path)
+        baseline = _read_json(
+            baseline_report_path,
+            workspace_root=workspace_root,
+            path_name="baseline_report_path",
+        )
         expected_ids = [row["example_id"] for row in audited_rows]
         if baseline.get("model_type") != "base":
             raise ValueError("Baseline report must contain base-model predictions")
@@ -356,6 +413,10 @@ def evaluate_provisional(
         }
         report["base_metrics"] = baseline["metrics"]
         report["base_predictions"] = baseline["predictions"]
+    root = Path(workspace_root).resolve()
+    output_path = Path(output_path).resolve()
+    if not output_path.is_relative_to(root):
+        raise ValueError("output_path must resolve inside the workspace root")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n",
