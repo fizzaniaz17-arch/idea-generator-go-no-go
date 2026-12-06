@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 
@@ -6,13 +7,23 @@ import pytest
 from jobs.finetune import evaluate as evaluation
 from jobs.finetune.evaluate import _metrics
 from jobs.finetune.modeling import (
+    hash_directory_contents,
     load_rubric,
     make_prompt,
     parse_prediction,
     resolve_workspace_path,
 )
-from jobs.finetune.train import _encode_rows, _idea_split, _load_training_examples
-from jobs.finetune.prepare_dataset import DIMENSIONS
+from jobs.finetune.train import (
+    _encode_rows,
+    _idea_split,
+    _load_training_examples,
+    _train,
+)
+from jobs.finetune.prepare_dataset import (
+    DIMENSIONS,
+    MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES,
+    MINIMUM_TRAIN_EXAMPLES,
+)
 
 
 def _examples(idea_count: int = 4) -> list[dict]:
@@ -224,6 +235,11 @@ def test_training_loader_rejects_test_split(tmp_path):
         _load_training_examples(test_file, workspace_root=tmp_path)
 
 
+def test_training_rejects_cli_minimum_below_official_floor():
+    with pytest.raises(ValueError, match="minimum_train_examples must be at least 300"):
+        _train(type("Arguments", (), {"minimum_train_examples": MINIMUM_TRAIN_EXAMPLES - 1})())
+
+
 def test_workspace_paths_reject_traversal(tmp_path):
     outside = tmp_path.parent / "outside.json"
 
@@ -331,7 +347,7 @@ def test_training_loader_rejects_test_idea_ids_that_disagree_with_manifest(tmp_p
 
 
 def test_evaluation_excludes_unreviewed_rows(tmp_path, monkeypatch):
-    rows = _examples(3)
+    rows = _examples(11)
     rows[-1]["human_checked"] = False
     test_file = tmp_path / "test.jsonl"
     test_file.write_text(
@@ -351,7 +367,7 @@ def test_evaluation_excludes_unreviewed_rows(tmp_path, monkeypatch):
         adapter_path=None,
         output_file=tmp_path / "report.json",
         device="cpu",
-        minimum_human_checked=1,
+        minimum_human_checked=MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES,
         max_new_tokens=8,
         workspace_root=tmp_path,
     )
@@ -359,6 +375,123 @@ def test_evaluation_excludes_unreviewed_rows(tmp_path, monkeypatch):
     assert report["test_rows_total"] == len(rows)
     assert report["test_examples"] == len(rows) - 1
     assert report["unchecked_test_rows_excluded"] == 1
+
+
+def test_evaluation_rejects_cli_minimum_below_official_floor(tmp_path):
+    with pytest.raises(ValueError, match="minimum_human_checked must be at least 60"):
+        evaluation.evaluate(
+            tmp_path / "does-not-need-to-exist.jsonl",
+            base_model="unused",
+            model_revision=None,
+            adapter_path=None,
+            output_file=tmp_path / "report.json",
+            device="cpu",
+            minimum_human_checked=MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES - 1,
+            max_new_tokens=8,
+            workspace_root=tmp_path,
+        )
+
+
+def test_adapter_evaluation_requires_training_provenance(tmp_path):
+    with pytest.raises(ValueError, match="requires its training_config.json"):
+        evaluation.evaluate(
+            tmp_path / "does-not-need-to-exist.jsonl",
+            base_model="unused",
+            model_revision=None,
+            adapter_path=tmp_path / "adapter",
+            output_file=tmp_path / "report.json",
+            device="cpu",
+            minimum_human_checked=MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES,
+            max_new_tokens=8,
+            workspace_root=tmp_path,
+        )
+
+
+def test_official_adapter_provenance_binds_data_split_and_adapter_hash(tmp_path):
+    train_rows = _examples(51)
+    test_rows = _examples(13)
+    for row in train_rows:
+        row["human_checked"] = False
+    for row in test_rows:
+        row["idea_id"] = row["idea_id"].replace("idea-", "held-out-")
+        row["example_id"] = row["example_id"].replace("idea-", "held-out-")
+    train_file = _write_training_split(tmp_path, train_rows, test_rows)
+    test_file = train_file.parent / "test.jsonl"
+    manifest_path = train_file.parent / "manifest.json"
+    dataset_file = tmp_path / "source-dataset.jsonl"
+    dataset_file.write_text("official dataset bytes\n", encoding="utf-8")
+    run_dir = tmp_path / "run"
+    adapter_dir = run_dir / "adapter"
+    adapter_dir.mkdir(parents=True)
+    source_patch = b"reproducible test source patch\n"
+    (run_dir / "source.patch").write_bytes(source_patch)
+    (adapter_dir / "adapter.safetensors").write_bytes(b"adapter test bytes")
+
+    source_commit = "a" * 40
+    base_model = "TinyLlama/TinyLlama-1.1B-Chat-v1.0"
+    model_revision = "b" * 40
+    train_bytes = train_file.read_bytes()
+    test_bytes = test_file.read_bytes()
+    manifest_bytes = manifest_path.read_bytes()
+    dataset_bytes = dataset_file.read_bytes()
+    provenance = {
+        "schema_version": 1,
+        "training_run_id": "test-run",
+        "training_mode": "official",
+        "source_commit": source_commit,
+        "source_diff_sha256": hashlib.sha256(source_patch).hexdigest(),
+        "source_worktree_dirty": True,
+        "base_model": base_model,
+        "requested_model_revision": model_revision,
+        "base_model_commit": model_revision,
+        "dataset_sha256": hashlib.sha256(dataset_bytes).hexdigest(),
+        "training_data_sha256": hashlib.sha256(train_bytes).hexdigest(),
+        "test_data_sha256": hashlib.sha256(test_bytes).hexdigest(),
+        "training_manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+        "prepared_splits_sha256": hashlib.sha256(
+            train_bytes + b"\0" + test_bytes
+        ).hexdigest(),
+        "train_examples_before_validation_split": len(train_rows),
+        "fit_examples": 300,
+        "validation_examples": 6,
+        "minimum_fit_examples": 300,
+        "fit_idea_ids": sorted({row["idea_id"] for row in train_rows})[:-1],
+        "validation_idea_ids": sorted({row["idea_id"] for row in train_rows})[-1:],
+    }
+    provenance_bytes = (json.dumps(provenance) + "\n").encode()
+    (adapter_dir / "training_provenance.json").write_bytes(provenance_bytes)
+    config = {
+        **provenance,
+        "adapter_path": "adapter",
+        "source_patch_file": "source.patch",
+        "training_data": str(train_file.resolve()),
+        "dataset_file": str(dataset_file.resolve()),
+        "training_provenance_sha256": hashlib.sha256(provenance_bytes).hexdigest(),
+        "adapter_sha256": hash_directory_contents(adapter_dir),
+    }
+    config_path = run_dir / "training_config.json"
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    verified = evaluation._verify_official_adapter_provenance(
+        adapter_dir,
+        config_path,
+        test_file.resolve(),
+        base_model=base_model,
+        model_revision=model_revision,
+        workspace_root=tmp_path,
+    )
+
+    assert verified["training_run_id"] == "test-run"
+    (adapter_dir / "adapter.safetensors").write_bytes(b"tampered adapter bytes")
+    with pytest.raises(ValueError, match="Adapter files do not match"):
+        evaluation._verify_official_adapter_provenance(
+            adapter_dir,
+            config_path,
+            test_file.resolve(),
+            base_model=base_model,
+            model_revision=model_revision,
+            workspace_root=tmp_path,
+        )
 
 
 def test_evaluation_metrics_include_dimension_scores_and_real_evidence_rate():
