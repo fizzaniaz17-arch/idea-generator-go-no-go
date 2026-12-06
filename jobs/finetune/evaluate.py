@@ -167,6 +167,28 @@ def _verify_official_adapter_provenance(
     workspace_root: Path,
 ) -> dict[str, Any]:
     config = json.loads(training_config_path.read_text(encoding="utf-8"))
+    _validate_provenance_identity(config, base_model, model_revision)
+    _verify_adapter_artifacts(
+        config,
+        adapter_path,
+        training_config_path,
+        workspace_root,
+    )
+    manifest, train_rows, test_rows = _load_provenance_splits(
+        config,
+        test_file,
+        workspace_root,
+    )
+    train_ideas = _verify_split_rows(manifest, train_rows, test_rows)
+    _verify_fit_validation_split(config, train_rows, train_ideas)
+    return config
+
+
+def _validate_provenance_identity(
+    config: Any,
+    base_model: str,
+    model_revision: str | None,
+) -> None:
     if (
         not isinstance(config, dict)
         or config.get("schema_version") != 1
@@ -189,6 +211,14 @@ def _verify_official_adapter_provenance(
         or any(character not in "0123456789abcdef" for character in source_commit)
     ):
         raise ValueError("Adapter provenance must contain a full source commit SHA")
+
+
+def _verify_adapter_artifacts(
+    config: dict[str, Any],
+    adapter_path: Path,
+    training_config_path: Path,
+    workspace_root: Path,
+) -> None:
     expected_adapter_path = resolve_workspace_path(
         training_config_path.parent / str(config.get("adapter_path", "")),
         workspace_root=workspace_root,
@@ -238,6 +268,12 @@ def _verify_official_adapter_provenance(
     ):
         raise ValueError("Training source patch does not match adapter provenance")
 
+
+def _load_provenance_splits(
+    config: dict[str, Any],
+    test_file: Path,
+    workspace_root: Path,
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     training_data = config.get("training_data")
     dataset_file_value = config.get("dataset_file")
     if not isinstance(training_data, str) or not isinstance(dataset_file_value, str):
@@ -250,8 +286,16 @@ def _verify_official_adapter_provenance(
     if train_file.name != "train.jsonl":
         raise ValueError("Adapter provenance must reference prepared train.jsonl")
     prepared_dir = train_file.parent
-    manifest_path = prepared_dir / "manifest.json"
-    prepared_test_file = prepared_dir / "test.jsonl"
+    manifest_path = resolve_workspace_path(
+        prepared_dir / "manifest.json",
+        workspace_root=workspace_root,
+        path_name="training_manifest",
+    )
+    prepared_test_file = resolve_workspace_path(
+        prepared_dir / "test.jsonl",
+        workspace_root=workspace_root,
+        path_name="test_file",
+    )
     if test_file != prepared_test_file.resolve():
         raise ValueError("Evaluation must use the exact prepared test.jsonl")
     if hashlib.sha256(train_file.read_bytes()).hexdigest() != config.get(
@@ -287,6 +331,14 @@ def _verify_official_adapter_provenance(
         raise ValueError("Provisional adapters cannot be used for official evaluation")
     train_rows = load_examples(train_file)
     test_rows = load_examples(prepared_test_file)
+    return manifest, train_rows, test_rows
+
+
+def _verify_split_rows(
+    manifest: dict[str, Any],
+    train_rows: list[dict[str, Any]],
+    test_rows: list[dict[str, Any]],
+) -> set[str]:
     train_ideas = {row["idea_id"] for row in train_rows}
     test_ideas = {row["idea_id"] for row in test_rows}
     for split_name, split_rows in (("training", train_rows), ("held-out", test_rows)):
@@ -314,6 +366,14 @@ def _verify_official_adapter_provenance(
         raise ValueError("Held-out row count does not match the split manifest")
     if manifest.get("human_checked_test_examples") != reviewed_test:
         raise ValueError("Reviewed held-out count does not match the split manifest")
+    return train_ideas
+
+
+def _verify_fit_validation_split(
+    config: dict[str, Any],
+    train_rows: list[dict[str, Any]],
+    train_ideas: set[str],
+) -> None:
     fit_idea_ids = config.get("fit_idea_ids")
     validation_idea_ids = config.get("validation_idea_ids")
     if (
@@ -342,22 +402,16 @@ def _verify_official_adapter_provenance(
         or fit_ideas.union(validation_ideas) != train_ideas
     ):
         raise ValueError("Training fit/validation split does not meet the official minimum")
-    return config
 
 
-def evaluate(
+def _resolve_evaluation_paths(
     test_file: Path,
-    *,
-    base_model: str,
-    model_revision: str | None,
     adapter_path: Path | None,
-    training_config_path: Path | None = None,
+    training_config_path: Path | None,
     output_file: Path,
-    device: str,
     minimum_human_checked: int,
-    max_new_tokens: int,
-    workspace_root: Path = PROJECT_ROOT,
-) -> dict[str, Any]:
+    workspace_root: Path,
+) -> tuple[Path, Path | None, Path | None, Path]:
     if minimum_human_checked < MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES:
         raise ValueError(
             "minimum_human_checked must be at least "
@@ -390,6 +444,13 @@ def evaluate(
             workspace_root=workspace_root,
             path_name="training_config_path",
         )
+    return test_file, adapter_path, training_config_path, output_file
+
+
+def _load_reviewed_rows(
+    test_file: Path,
+    minimum_human_checked: int,
+) -> tuple[list[dict[str, Any]], int]:
     examples = load_examples(test_file)
     rows = [example for example in examples if example["human_checked"]]
     if {row["dimension"] for row in rows} != set(DIMENSIONS):
@@ -401,84 +462,86 @@ def evaluate(
             f"Test split has {len(rows)} human-checked examples; "
             f"at least {minimum_human_checked} are required"
         )
+    return rows, len(examples)
 
-    training_config = None
-    quantization = None
-    if adapter_path is not None and training_config_path is not None:
-        training_config = _verify_official_adapter_provenance(
-            adapter_path,
-            training_config_path,
-            test_file,
-            base_model=base_model,
-            model_revision=model_revision,
-            workspace_root=Path(workspace_root),
-        )
-        quantization_config = training_config.get("quantization")
-        if quantization_config is not None:
-            if (
-                not isinstance(quantization_config, dict)
-                or quantization_config.get("type") != "bitsandbytes-nf4"
-                or quantization_config.get("double_quant") is not True
-                or quantization_config.get("compute_dtype") != "float16"
-            ):
-                raise ValueError("Unsupported or mismatched adapter quantization metadata")
-            quantization = "bnb-nf4"
 
-    started = time.perf_counter()
-    base_results = _evaluate_one(
-        rows,
+def _verified_quantization(
+    adapter_path: Path | None,
+    training_config_path: Path | None,
+    test_file: Path,
+    *,
+    base_model: str,
+    model_revision: str | None,
+    workspace_root: Path,
+) -> tuple[dict[str, Any] | None, str | None]:
+    if adapter_path is None or training_config_path is None:
+        return None, None
+    training_config = _verify_official_adapter_provenance(
+        adapter_path,
+        training_config_path,
+        test_file,
         base_model=base_model,
-        adapter_path=None,
-        device=device,
         model_revision=model_revision,
-        max_new_tokens=max_new_tokens,
-        quantization=quantization,
+        workspace_root=workspace_root,
     )
-    finetuned_results = (
-        _evaluate_one(
-            rows,
-            base_model=base_model,
-            adapter_path=adapter_path,
-            device=device,
-            model_revision=model_revision,
-            max_new_tokens=max_new_tokens,
-            quantization=quantization,
-        )
-        if adapter_path is not None
-        else None
-    )
-    comparison = None
-    if finetuned_results is not None:
-        comparison = {
-            "mae_delta_finetuned_minus_base": (
-                finetuned_results["mae"] - base_results["mae"]
-                if finetuned_results["mae"] is not None and base_results["mae"] is not None
-                else None
-            ),
-            "rmse_delta_finetuned_minus_base": (
-                finetuned_results["rmse"] - base_results["rmse"]
-                if finetuned_results["rmse"] is not None and base_results["rmse"] is not None
-                else None
-            ),
-            "valid_json_rate_delta_finetuned_minus_base": (
-                finetuned_results["valid_json_rate"] - base_results["valid_json_rate"]
-            ),
-            "evidence_id_precision_delta_finetuned_minus_base": (
-                finetuned_results["evidence_id_precision"]
-                - base_results["evidence_id_precision"]
-                if (
-                    finetuned_results["evidence_id_precision"] is not None
-                    and base_results["evidence_id_precision"] is not None
-                )
-                else None
-            ),
-        }
-    report = {
+    quantization_config = training_config.get("quantization")
+    if quantization_config is None:
+        return training_config, None
+    if (
+        not isinstance(quantization_config, dict)
+        or quantization_config.get("type") != "bitsandbytes-nf4"
+        or quantization_config.get("double_quant") is not True
+        or quantization_config.get("compute_dtype") != "float16"
+    ):
+        raise ValueError("Unsupported or mismatched adapter quantization metadata")
+    return training_config, "bnb-nf4"
+
+
+def _compare_results(
+    base_results: dict[str, Any],
+    finetuned_results: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if finetuned_results is None:
+        return None
+
+    def delta(metric: str) -> float | None:
+        base_value = base_results[metric]
+        finetuned_value = finetuned_results[metric]
+        if base_value is None or finetuned_value is None:
+            return None
+        return finetuned_value - base_value
+
+    return {
+        "mae_delta_finetuned_minus_base": delta("mae"),
+        "rmse_delta_finetuned_minus_base": delta("rmse"),
+        "valid_json_rate_delta_finetuned_minus_base": delta("valid_json_rate"),
+        "evidence_id_precision_delta_finetuned_minus_base": delta(
+            "evidence_id_precision"
+        ),
+    }
+
+
+def _build_evaluation_report(
+    test_file: Path,
+    example_count: int,
+    rows: list[dict[str, Any]],
+    base_model: str,
+    model_revision: str | None,
+    base_results: dict[str, Any],
+    adapter_path: Path | None,
+    training_config_path: Path | None,
+    training_config: dict[str, Any] | None,
+    quantization: str | None,
+    finetuned_results: dict[str, Any] | None,
+    comparison: dict[str, Any] | None,
+    started: float,
+) -> dict[str, Any]:
+    return {
         "test_file": str(test_file.resolve()),
-        "test_rows_total": len(examples),
+        "test_rows_total": example_count,
         "test_examples": len(rows),
         "all_human_checked": True,
-        "unchecked_test_rows_excluded": len(examples) - len(rows),
+        "unchecked_test_rows_excluded": example_count - len(rows),
         "base_model": base_model,
         "base_model_revision": model_revision,
         "test_data_sha256": hashlib.sha256(test_file.read_bytes()).hexdigest(),
@@ -505,6 +568,77 @@ def evaluate(
             "Local open-model inference cost is not estimated; cost_per_score_usd is null.",
         ],
     }
+
+
+def evaluate(
+    test_file: Path,
+    *,
+    base_model: str,
+    model_revision: str | None,
+    adapter_path: Path | None,
+    training_config_path: Path | None = None,
+    output_file: Path,
+    device: str,
+    minimum_human_checked: int,
+    max_new_tokens: int,
+    workspace_root: Path = PROJECT_ROOT,
+) -> dict[str, Any]:
+    test_file, adapter_path, training_config_path, output_file = _resolve_evaluation_paths(
+        test_file,
+        adapter_path,
+        training_config_path,
+        output_file,
+        minimum_human_checked,
+        workspace_root,
+    )
+    rows, example_count = _load_reviewed_rows(test_file, minimum_human_checked)
+    training_config, quantization = _verified_quantization(
+        adapter_path,
+        training_config_path,
+        test_file,
+        base_model=base_model,
+        model_revision=model_revision,
+        workspace_root=Path(workspace_root),
+    )
+    started = time.perf_counter()
+    base_results = _evaluate_one(
+        rows,
+        base_model=base_model,
+        adapter_path=None,
+        device=device,
+        model_revision=model_revision,
+        max_new_tokens=max_new_tokens,
+        quantization=quantization,
+    )
+    finetuned_results = (
+        _evaluate_one(
+            rows,
+            base_model=base_model,
+            adapter_path=adapter_path,
+            device=device,
+            model_revision=model_revision,
+            max_new_tokens=max_new_tokens,
+            quantization=quantization,
+        )
+        if adapter_path is not None
+        else None
+    )
+    comparison = _compare_results(base_results, finetuned_results)
+    report = _build_evaluation_report(
+        test_file,
+        example_count,
+        rows,
+        base_model,
+        model_revision,
+        base_results,
+        adapter_path,
+        training_config_path,
+        training_config,
+        quantization,
+        finetuned_results,
+        comparison,
+        started,
+    )
     output_file.parent.mkdir(parents=True, exist_ok=True)
     output_file.write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n",

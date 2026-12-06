@@ -249,6 +249,8 @@ def test_workspace_paths_reject_traversal(tmp_path):
 
     with pytest.raises(ValueError, match="inside the workspace root"):
         resolve_workspace_path(outside, workspace_root=tmp_path)
+    with pytest.raises(ValueError, match="inside the workspace root"):
+        resolve_workspace_path(Path("..") / "outside.json", workspace_root=tmp_path)
 
 
 def test_training_loader_checks_disjoint_manifest_idea_ids(tmp_path):
@@ -487,11 +489,12 @@ def test_official_adapter_provenance_binds_data_split_and_adapter_hash(tmp_path)
 
     assert verified["training_run_id"] == "test-run"
     (adapter_dir / "adapter.safetensors").write_bytes(b"tampered adapter bytes")
+    resolved_test_file = test_file.resolve()
     with pytest.raises(ValueError, match="Adapter files do not match"):
         evaluation._verify_official_adapter_provenance(
             adapter_dir,
             config_path,
-            test_file.resolve(),
+            resolved_test_file,
             base_model=base_model,
             model_revision=model_revision,
             workspace_root=tmp_path,

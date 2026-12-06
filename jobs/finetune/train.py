@@ -529,13 +529,12 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
     dataset_source = PROJECT_ROOT / "eval" / "scorer-labelled-set.jsonl"
     dataset_bytes = dataset_source.read_bytes() if dataset_source.is_file() else b""
 
-    training_mode = (
-        "provisional"
-        if manifest.get("provisional") is True
-        else "feasibility"
-        if arguments.max_steps > 0
-        else "official"
-    )
+    if manifest.get("provisional") is True:
+        training_mode = "provisional"
+    elif arguments.max_steps > 0:
+        training_mode = "feasibility"
+    else:
+        training_mode = "official"
     training_provenance = {
         "schema_version": 1,
         "training_run_id": uuid.uuid4().hex,

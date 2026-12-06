@@ -76,8 +76,10 @@ def resolve_workspace_path(
     root = Path(workspace_root).resolve()
     supplied = Path(path)
     resolved = (root / supplied).resolve() if not supplied.is_absolute() else supplied.resolve()
-    if not resolved.is_relative_to(root):
-        raise ValueError(f"{path_name} must resolve inside the workspace root")
+    try:
+        resolved.relative_to(root)
+    except ValueError as error:
+        raise ValueError(f"{path_name} must resolve inside the workspace root") from error
     return resolved
 
 
