@@ -62,6 +62,13 @@ tests passing and Ruff passing. Subsequent retrieval-review workflow and
 submission-documentation updates are also branch-local; their focused review
 tests and validators pass, but full CI has not run on those updates.
 
+PR #67 is open. Its first CI run passed the Python test job and all ten Docker
+builds, while SonarCloud reported path-handling and complexity findings in the
+new retrieval-review utilities. Those findings were addressed by constraining
+review file paths to the repository and extracting focused validation helpers;
+the latest local run passed 272 Python tests and Ruff. SonarCloud and full CI
+must pass on the follow-up commit before merge.
+
 ## Model configuration
 
 The existing documented setup is TinyLlama

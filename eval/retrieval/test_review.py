@@ -6,8 +6,9 @@ from eval.retrieval.prepare_review import (
     build_review_rows,
     load_review_queries,
 )
+from eval.retrieval.review_paths import resolve_review_output
 from eval.retrieval.score_review import score_review
-from eval.retrieval.validate_review import validate_review_rows
+from eval.retrieval.validate_review import load_review_rows, validate_review_rows
 from services.kb.src.main import CardRecord
 
 
@@ -53,9 +54,35 @@ def test_query_loader_ignores_fixture_relevance_labels(tmp_path):
         encoding="utf-8",
     )
 
-    assert load_review_queries(path) == [
+    assert load_review_queries(path, repository_root=tmp_path) == [
         {"query_id": "fixture-q001", "query_text": "existing query"}
     ]
+
+
+def _outside_review_path(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    outside = tmp_path / "outside.csv"
+    outside.write_text("query_id\n", encoding="utf-8")
+    return root, outside
+
+
+def test_query_loader_rejects_input_outside_repository(tmp_path):
+    root, outside = _outside_review_path(tmp_path)
+    with pytest.raises(ValueError, match="inside the repository root"):
+        load_review_queries(outside, repository_root=root)
+
+
+def test_csv_loader_rejects_input_outside_repository(tmp_path):
+    root, outside = _outside_review_path(tmp_path)
+    with pytest.raises(ValueError, match="inside the repository root"):
+        load_review_rows(outside, repository_root=root)
+
+
+def test_review_output_rejects_path_outside_repository(tmp_path):
+    root, outside = _outside_review_path(tmp_path)
+    with pytest.raises(ValueError, match="inside the repository root"):
+        resolve_review_output(outside, repository_root=root)
 
 
 def test_candidate_builder_preserves_actual_source_fields_and_leaves_reviews_blank():
@@ -76,11 +103,15 @@ def test_candidate_builder_preserves_actual_source_fields_and_leaves_reviews_bla
     assert rows[0]["rationale"] == ""
 
 
-def test_pending_labels_are_reported_but_rejected_in_strict_mode():
-    assert validate_review_rows([_row()], allow_pending=True)["pending_labels"] == 1
+def test_pending_labels_are_reported_when_allowed():
+    row = _row()
+    assert validate_review_rows([row], allow_pending=True)["pending_labels"] == 1
 
+
+def test_pending_labels_are_rejected_in_strict_mode():
+    row = _row()
     with pytest.raises(ValueError, match="1 relevance label.*missing"):
-        validate_review_rows([_row()])
+        validate_review_rows([row])
 
 
 @pytest.mark.parametrize(
@@ -99,17 +130,42 @@ def test_review_validation_rejects_invalid_or_incomplete_rows(overrides, message
         validate_review_rows([_row(**overrides)], allow_pending=True)
 
 
-def test_review_validation_rejects_duplicate_candidates_and_ranks():
+def test_review_validation_rejects_duplicate_sources():
+    duplicate_source_rows = [_row(), _row()]
     with pytest.raises(ValueError, match="duplicate query/source record"):
-        validate_review_rows([_row(), _row()], allow_pending=True)
+        validate_review_rows(duplicate_source_rows, allow_pending=True)
 
+
+def test_review_validation_rejects_duplicate_ranks():
+    first = _row()
     second = _row(card_id="card_beta", source_id="beta")
+    rows = [first, second]
     with pytest.raises(ValueError, match="duplicate rank"):
-        validate_review_rows([_row(), second], allow_pending=True)
+        validate_review_rows(rows, allow_pending=True)
 
-    second["retrieval_rank"] = "01"
+
+def test_review_validation_normalizes_duplicate_rank_integers():
+    first = _row()
+    second = _row(card_id="card_beta", source_id="beta", retrieval_rank="01")
+    rows = [first, second]
     with pytest.raises(ValueError, match="duplicate rank"):
-        validate_review_rows([_row(), second], allow_pending=True)
+        validate_review_rows(rows, allow_pending=True)
+
+
+def test_rank_parser_rejects_non_integer_values():
+    first = _row()
+    second = _row(
+        card_id="card_beta",
+        source_id="beta",
+        retrieval_rank="not-a-number",
+    )
+    with pytest.raises(ValueError, match="retrieval_rank must be an integer"):
+        validate_review_rows([first, second], allow_pending=True)
+
+
+def test_rank_parser_rejects_non_positive_values():
+    with pytest.raises(ValueError, match="retrieval_rank must be positive"):
+        validate_review_rows([_row(retrieval_rank="0")], allow_pending=True)
 
 
 def test_score_reports_precision_and_ndcg_but_not_recall():

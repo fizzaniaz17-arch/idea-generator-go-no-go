@@ -6,6 +6,7 @@ from collections import Counter
 from pathlib import Path
 from typing import TypedDict
 
+from eval.retrieval.review_paths import resolve_review_input, resolve_review_output
 from services.kb.src.main import CardRecord, SearchError, load_cards, search
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -33,9 +34,10 @@ class ReviewQuery(TypedDict):
     query_text: str
 
 
-def sha256_file(path: Path) -> str:
+def sha256_file(path: str | Path) -> str:
+    safe_path = resolve_review_input(path)
     digest = hashlib.sha256()
-    with path.open("rb") as file:
+    with safe_path.open("rb") as file:
         for chunk in iter(lambda: file.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
@@ -48,35 +50,40 @@ def display_path(path: Path) -> str:
         return str(path)
 
 
-def load_review_queries(path: str | Path) -> list[ReviewQuery]:
+def _parse_query_line(line: str, line_number: int) -> ReviewQuery:
+    try:
+        payload = json.loads(line)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"Invalid query JSON on line {line_number}") from error
+    if not isinstance(payload, dict):
+        raise ValueError(f"Query on line {line_number} must be a JSON object")
+    query_text = payload.get("query")
+    if not isinstance(query_text, str) or not query_text.strip():
+        raise ValueError(f"Query on line {line_number} must have nonblank text")
+    query_id = payload.get("query_id") or f"fixture-q{line_number:03d}"
+    if not isinstance(query_id, str) or not query_id.strip():
+        raise ValueError(f"Query ID on line {line_number} must be nonblank")
+    return {"query_id": query_id.strip(), "query_text": query_text.strip()}
+
+
+def load_review_queries(
+    path: str | Path,
+    *,
+    repository_root: str | Path | None = None,
+) -> list[ReviewQuery]:
+    safe_path = resolve_review_input(path, repository_root=repository_root)
     queries: list[ReviewQuery] = []
     query_ids: set[str] = set()
     for line_number, line in enumerate(
-        Path(path).read_text(encoding="utf-8").splitlines(), 1
+        safe_path.read_text(encoding="utf-8").splitlines(), 1
     ):
         if not line.strip():
             continue
-        try:
-            payload = json.loads(line)
-        except json.JSONDecodeError as error:
-            raise ValueError(
-                f"Invalid query JSON on line {line_number}"
-            ) from error
-        if not isinstance(payload, dict):
-            raise ValueError(f"Query on line {line_number} must be a JSON object")
-        query_text = payload.get("query")
-        if not isinstance(query_text, str) or not query_text.strip():
-            raise ValueError(f"Query on line {line_number} must have nonblank text")
-        query_id = payload.get("query_id")
-        if query_id is None:
-            query_id = f"fixture-q{line_number:03d}"
-        if not isinstance(query_id, str) or not query_id.strip():
-            raise ValueError(f"Query ID on line {line_number} must be nonblank")
-        query_id = query_id.strip()
-        if query_id in query_ids:
-            raise ValueError(f"Duplicate query ID {query_id!r}")
-        query_ids.add(query_id)
-        queries.append({"query_id": query_id, "query_text": query_text.strip()})
+        query = _parse_query_line(line, line_number)
+        if query["query_id"] in query_ids:
+            raise ValueError(f"Duplicate query ID {query['query_id']!r}")
+        query_ids.add(query["query_id"])
+        queries.append(query)
     if not queries:
         raise ValueError("At least one query is required")
     return queries
@@ -134,6 +141,8 @@ def build_manifest(
     rows: list[dict[str, str]],
     limit: int,
 ) -> dict[str, object]:
+    cards_path = resolve_review_input(cards_path)
+    queries_path = resolve_review_input(queries_path)
     candidate_sources = Counter(
         next(card.source for card in cards if card.id == row["card_id"])
         for row in rows
@@ -175,7 +184,16 @@ def write_review_files(
     rows: list[dict[str, str]],
     manifest: dict[str, object],
     force: bool = False,
+    repository_root: str | Path | None = None,
 ) -> None:
+    output_path = resolve_review_output(
+        output_path,
+        repository_root=repository_root,
+    )
+    manifest_path = resolve_review_output(
+        manifest_path,
+        repository_root=repository_root,
+    )
     existing = [path for path in (output_path, manifest_path) if path.exists()]
     if existing and not force:
         paths = ", ".join(str(path) for path in existing)
@@ -204,25 +222,31 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=5)
     parser.add_argument("--force", action="store_true")
     arguments = parser.parse_args()
-    manifest_path = arguments.output.with_suffix(".manifest.json")
     try:
-        cards = load_cards(arguments.cards)
-        queries = load_review_queries(arguments.queries)
+        cards_path = resolve_review_input(arguments.cards)
+        queries_path = resolve_review_input(arguments.queries)
+        output_path = resolve_review_output(arguments.output)
+        manifest_path = resolve_review_output(
+            output_path.with_suffix(".manifest.json")
+        )
+        cards = load_cards(cards_path)
+        queries = load_review_queries(queries_path)
         rows = build_review_rows(cards, queries, limit=arguments.limit)
         manifest = build_manifest(
-            cards_path=arguments.cards,
-            queries_path=arguments.queries,
+            cards_path=cards_path,
+            queries_path=queries_path,
             cards=cards,
             queries=queries,
             rows=rows,
             limit=arguments.limit,
         )
         write_review_files(
-            output_path=arguments.output,
+            output_path=output_path,
             manifest_path=manifest_path,
             rows=rows,
             manifest=manifest,
             force=arguments.force,
+            repository_root=REPOSITORY_ROOT,
         )
     except (OSError, SearchError, ValueError) as error:
         parser.error(str(error))

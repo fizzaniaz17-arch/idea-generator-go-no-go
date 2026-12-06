@@ -74,6 +74,9 @@ From the repository root, prepare the CSV and its manifest:
 python -m eval.retrieval.prepare_review
 ```
 
+Input and output paths must resolve inside the repository root. Copy external
+query files into the repository before using them.
+
 The generator refuses to overwrite an existing review CSV or manifest unless
 `--force` is passed. Never regenerate over completed human reviews; use a new
 output path or preserve a reviewed copy first.
