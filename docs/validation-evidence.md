@@ -3,6 +3,17 @@
 Captured 2026-12-05. These results describe local validation only; they do not
 replace CI or human review.
 
+## Superseding fine-tuning evidence (2026-12-06)
+
+The fine-tuning status below was captured before PR #63's reviewed annotations
+and before the official QLoRA run. It is historical, not the current training
+status. The approved 384-record dataset, fixed 306/78 idea-level split, 78
+reviewed held-out rows, completed QLoRA training, provenance checks, evaluation
+metrics, and limitations are documented in
+[`submission-evidence-2026-12-06.md`](./submission-evidence-2026-12-06.md).
+The official run used only the training split; evaluation used the exact held-out
+split. The 300/60 thresholds were not lowered.
+
 ## Passed
 
 | Check | Result |
@@ -35,7 +46,7 @@ replace CI or human review.
   and no verified sources were available. These images document the UI flow;
   they are not evidence of a successful real-data evaluation or team review.
 
-## Subsequent read-only status check
+## Historical read-only status check (2026-12-05)
 
 - A targeted metrics-server restart briefly restored the metrics API and HPA
   samples, but the service later returned to 0/1 with repeated restarts and no
@@ -47,15 +58,16 @@ replace CI or human review.
   persistent storage. The previous pod had 8 historical restarts and probe
   timeouts; their cause remains undiagnosed, so monitor the replacement before
   running additional workloads.
-- A later cluster check could not reach Kubernetes: no kubectl context is set,
-  the default localhost:8080 endpoint refuses connections, and the
-  `idea-validator-local` Minikube profile reports a missing SSH key. Host free
-  memory was 0.65 GiB. Cluster health, metrics-server, and HPA status therefore
-  remain unverified; no restart or load test was attempted.
-- The canonical collector snapshot contains 1,500 unique cards: 1,302 Product
-  Hunt, 100 GitHub, and 98 Hacker News. The merged collector implements
-  per-source quotas, but this snapshot remains highly imbalanced. A fresh live
-  balanced collection has not been verified.
+- The final cluster check at that time could not reach Kubernetes: no kubectl
+  context was set, the default localhost:8080 endpoint refused connections, and
+  the `idea-validator-local` Minikube profile reported a missing SSH key. Host free
+  memory was 0.65 GiB. This describes the 2026-12-05 environment only; cluster
+  health, metrics-server, and HPA status were not verified after that check, and
+  no restart or load test was attempted.
+- The canonical collector snapshot at that capture contained 1,500 unique
+  cards: 1,302 Product Hunt, 100 GitHub, and 98 Hacker News. The merged
+  collector implements per-source quotas, but this snapshot remains highly
+  imbalanced; a fresh balanced live collection has not been verified.
 
 ## Still blocked or unverified
 
@@ -69,20 +81,23 @@ replace CI or human review.
   are therefore 0.00 and not valid quality measures. The review CSV has 196
   retrieved candidates and 20 manual-add rows, but all human relevance fields
   remain blank; reviewed real-data judgments are still required.
-- The fine-tuning JSONL contains one row, but it fails schema validation at
-  `example_id`; there are zero valid human-checked examples, versus the target
-  of 300 training plus 60 human-reviewed test examples. No 1B–3B model training
-  or three-model comparison has been run. The host reports Intel HD 520 graphics
-  and no NVIDIA GPU; suitable training hardware is not available here.
-- Live balanced collection remains blocked in this environment: there is no
-  configured Product Hunt token, Kubernetes context, or local M5 endpoint.
+- Historical at the 2026-12-05 capture: the fine-tuning JSONL then failed
+  schema validation and there were no valid human-checked examples or model
+  runs. PR #63 and the 2026-12-06 official dataset verification superseded that
+  state; the current QLoRA training and base-model comparison are documented in
+  the submission evidence. A hosted-model comparison has not been run.
+- A fresh balanced live collection has not been verified. On 2026-12-06, no
+  Product Hunt token environment variable was available in this checkout, and
+  `kubectl`/`minikube` were not available on PATH for checking a cluster Secret.
+  No credential was exposed and no collection was attempted.
 - PR #53, PR #40, PR #54, and PR #55 are merged; their test, Docker, and
   SonarCloud checks passed. The PR #40 test-fraction validation fix is included
   in main.
-- The deployed tools image had an older robots parser that incorrectly denied
-  Hacker News JSON paths. The current source and its regression test honor the
-  live `Allow: /*.json$` rule. The refreshed image now serves five sampled
-  Hacker News stories successfully. The replacement snapshot collection resumed
+- At the 2026-12-05 capture, the deployed tools image had an older robots
+  parser that incorrectly denied Hacker News JSON paths. The current source
+  and its regression test honor the live `Allow: /*.json$` rule. The refreshed
+  image now serves five sampled Hacker News stories successfully. The
+  replacement snapshot collection resumed
   after Product Hunt throttling (HTTP 429 after 61 pages) and completed at 1,500
   cards; it is now the canonical snapshot. Distribution is 1,302 Product Hunt,
   100 GitHub, and 98 Hacker News.

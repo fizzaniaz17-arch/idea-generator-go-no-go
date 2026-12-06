@@ -1,7 +1,7 @@
 # Persist AgenticOps observations and budgets
 
-**Status:** Proposed; unit-tested and locally verified across pod replacement,
-pending team approval.
+**Status:** Implemented, unit-tested, and locally verified across pod
+replacement. Real-workload telemetry and team approval remain outstanding.
 
 **Context:** In-memory traces disappear on restart and placeholder metrics can
 misrepresent model, cache, retry, and fallback behavior.
