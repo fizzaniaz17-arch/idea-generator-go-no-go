@@ -4,6 +4,7 @@ import json
 import math
 import statistics
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,25 @@ from jobs.finetune.prepare_dataset import (
     MINIMUM_TRAIN_EXAMPLES,
     load_examples,
 )
+
+
+@dataclass(frozen=True)
+class _VerifiedAdapterProvenance:
+    config: dict[str, Any]
+    training_config_sha256: str
+
+
+@dataclass(frozen=True)
+class _EvaluationPaths:
+    test_file: Path
+    adapter_path: Path | None
+    training_config_path: Path | None
+
+
+@dataclass(frozen=True)
+class _EvaluationHashes:
+    test_data_sha256: str
+    training_config_sha256: str | None
 
 
 def _metrics(rows: list[dict[str, Any]], predictions: list[dict[str, Any]]) -> dict[str, Any]:
@@ -165,7 +185,7 @@ def _verify_official_adapter_provenance(
     base_model: str,
     model_revision: str | None,
     workspace_root: Path,
-) -> dict[str, Any]:
+) -> _VerifiedAdapterProvenance:
     root = Path(workspace_root).resolve()
     training_config_path = training_config_path.resolve()
     try:
@@ -174,7 +194,8 @@ def _verify_official_adapter_provenance(
         raise ValueError(
             "training_config_path must resolve inside the workspace root"
         ) from error
-    config = json.loads(training_config_path.read_text(encoding="utf-8"))
+    config_bytes = training_config_path.read_bytes()
+    config = json.loads(config_bytes)
     _validate_provenance_identity(config, base_model, model_revision)
     _verify_adapter_artifacts(
         config,
@@ -189,7 +210,10 @@ def _verify_official_adapter_provenance(
     )
     train_ideas = _verify_split_rows(manifest, train_rows, test_rows)
     _verify_fit_validation_split(config, train_rows, train_ideas)
-    return config
+    return _VerifiedAdapterProvenance(
+        config=config,
+        training_config_sha256=hashlib.sha256(config_bytes).hexdigest(),
+    )
 
 
 def _validate_provenance_identity(
@@ -481,7 +505,7 @@ def _verified_quantization(
     base_model: str,
     model_revision: str | None,
     workspace_root: Path,
-) -> tuple[dict[str, Any] | None, str | None]:
+) -> tuple[_VerifiedAdapterProvenance | None, str | None]:
     if adapter_path is None or training_config_path is None:
         return None, None
     training_config = _verify_official_adapter_provenance(
@@ -492,7 +516,7 @@ def _verified_quantization(
         model_revision=model_revision,
         workspace_root=workspace_root,
     )
-    quantization_config = training_config.get("quantization")
+    quantization_config = training_config.config.get("quantization")
     if quantization_config is None:
         return training_config, None
     if (
@@ -530,37 +554,34 @@ def _compare_results(
 
 
 def _build_evaluation_report(
-    test_file: Path,
+    paths: _EvaluationPaths,
     example_count: int,
     rows: list[dict[str, Any]],
     base_model: str,
     model_revision: str | None,
     base_results: dict[str, Any],
-    adapter_path: Path | None,
-    training_config_path: Path | None,
     training_config: dict[str, Any] | None,
     quantization: str | None,
     finetuned_results: dict[str, Any] | None,
     comparison: dict[str, Any] | None,
-    test_data_sha256: str,
-    training_config_sha256: str | None,
+    hashes: _EvaluationHashes,
     started: float,
 ) -> dict[str, Any]:
     return {
-        "test_file": str(test_file),
+        "test_file": str(paths.test_file),
         "test_rows_total": example_count,
         "test_examples": len(rows),
         "all_human_checked": True,
         "unchecked_test_rows_excluded": example_count - len(rows),
         "base_model": base_model,
         "base_model_revision": model_revision,
-        "test_data_sha256": test_data_sha256,
+        "test_data_sha256": hashes.test_data_sha256,
         "base_model_results": base_results,
-        "adapter_path": str(adapter_path) if adapter_path else None,
+        "adapter_path": str(paths.adapter_path) if paths.adapter_path else None,
         "training_config_path": (
-            str(training_config_path) if training_config_path else None
+            str(paths.training_config_path) if paths.training_config_path else None
         ),
-        "training_config_sha256": training_config_sha256,
+        "training_config_sha256": hashes.training_config_sha256,
         "adapter_sha256": (
             training_config.get("adapter_sha256") if training_config else None
         ),
@@ -625,7 +646,7 @@ def evaluate(
                 "training_config_path must resolve inside the workspace root"
             ) from error
     rows, example_count = _load_reviewed_rows(test_file, minimum_human_checked)
-    training_config, quantization = _verified_quantization(
+    verified_adapter, quantization = _verified_quantization(
         adapter_path,
         training_config_path,
         test_file,
@@ -633,12 +654,11 @@ def evaluate(
         model_revision=model_revision,
         workspace_root=Path(workspace_root),
     )
+    training_config = verified_adapter.config if verified_adapter else None
     started = time.perf_counter()
     test_data_sha256 = hashlib.sha256(test_file.read_bytes()).hexdigest()
     training_config_sha256 = (
-        hashlib.sha256(training_config_path.read_bytes()).hexdigest()
-        if training_config_path
-        else None
+        verified_adapter.training_config_sha256 if verified_adapter else None
     )
     base_results = _evaluate_one(
         rows,
@@ -664,20 +684,24 @@ def evaluate(
     )
     comparison = _compare_results(base_results, finetuned_results)
     report = _build_evaluation_report(
-        test_file,
+        _EvaluationPaths(
+            test_file=test_file,
+            adapter_path=adapter_path,
+            training_config_path=training_config_path,
+        ),
         example_count,
         rows,
         base_model,
         model_revision,
         base_results,
-        adapter_path,
-        training_config_path,
         training_config,
         quantization,
         finetuned_results,
         comparison,
-        test_data_sha256,
-        training_config_sha256,
+        _EvaluationHashes(
+            test_data_sha256=test_data_sha256,
+            training_config_sha256=training_config_sha256,
+        ),
         started,
     )
     output_file.parent.mkdir(parents=True, exist_ok=True)

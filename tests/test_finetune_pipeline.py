@@ -502,7 +502,10 @@ def test_official_adapter_provenance_binds_data_split_and_adapter_hash(tmp_path)
         workspace_root=tmp_path,
     )
 
-    assert verified["training_run_id"] == "test-run"
+    assert verified.config["training_run_id"] == "test-run"
+    assert verified.training_config_sha256 == hashlib.sha256(
+        config_path.read_bytes()
+    ).hexdigest()
     (adapter_dir / "adapter.safetensors").write_bytes(b"tampered adapter bytes")
     resolved_test_file = test_file.resolve()
     with pytest.raises(ValueError, match="Adapter files do not match"):
