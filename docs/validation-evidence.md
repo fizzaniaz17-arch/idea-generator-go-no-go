@@ -65,8 +65,8 @@ are still required before measuring or claiming retrieval quality.
 - A targeted metrics-server restart briefly restored the metrics API and HPA
   samples, but the service later returned to 0/1 with repeated restarts and no
   ready endpoints. Logs show `no metrics to serve` and probe timeouts; the
-  Kubernetes control plane also had recent readiness/liveness restarts. HPA
-  targets are currently unknown, so scale-out remains unverified.
+  Kubernetes control plane also had readiness/liveness restarts. HPA targets
+  were unknown at the final 2026-12-05 check, so scale-out was unverified.
 - A controlled AgenticOps rollout completed successfully. The replacement pod
   was 1/1 Ready with no restarts, and the uniquely tagged trace replayed from
   persistent storage. The previous pod had 8 historical restarts and probe
@@ -74,8 +74,8 @@ are still required before measuring or claiming retrieval quality.
   running additional workloads.
 - The final cluster check at that time could not reach Kubernetes: no kubectl
   context was set, the default localhost:8080 endpoint refused connections, and
-  the `idea-validator-local` Minikube profile reported a missing SSH key. Host free
-  memory was 0.65 GiB. This describes the 2026-12-05 environment only; cluster
+  the `idea-validator-local` Minikube profile reported a missing SSH key. Host
+  free memory was 0.65 GiB. This describes the 2026-12-05 environment only; cluster
   health, metrics-server, and HPA status were not verified after that check, and
   no restart or load test was attempted.
 - The canonical collector snapshot at that capture contained 1,500 unique
@@ -85,25 +85,29 @@ are still required before measuring or claiming retrieval quality.
 
 ## Still blocked or unverified
 
-- Load-induced HPA scale-out was not tested. Host free memory fluctuated from
-  about 0.43 to 0.80 GiB during checks, with 4 logical processors and 7.9 GiB
-  total RAM; the Minikube node reports about 3.8 GiB total memory. Avoid a
-  stress test here until substantially more host headroom is available.
-- All 20 written retrieval queries were run against the canonical real
-  snapshot and returned results. Snapshot schema validation passed, but the
-  queries' synthetic relevance IDs match 0/20 real cards; Recall@5 and MRR@5
-  are therefore 0.00 and not valid quality measures. The review CSV has 196
-  retrieved candidates and 20 manual-add rows, but all human relevance fields
-  remain blank; reviewed real-data judgments are still required.
+- Load-induced HPA scale-out was not tested. During the 2026-12-05 checks, host
+  free memory fluctuated from about 0.43 to 0.80 GiB, with 4 logical processors
+  and 7.9 GiB total RAM; the Minikube node reported about 3.8 GiB total memory.
+  This checkout has no `kubectl`, `minikube`, or Docker CLI, so current cluster
+  health and scaling cannot be checked here. Do not run a stress test without
+  adequate headroom.
+- A historical 2026-12-05 run returned results for all 20 written retrieval
+  queries, but their synthetic relevance IDs matched 0/20 cards in the real
+  snapshot. The reported Recall@5/MRR@5 of 0.00 was not valid quality evidence;
+  the evaluator now rejects that corpus/label mismatch. A review CSV with 196
+  candidates and 20 manual-add rows was mentioned in the earlier notes, but no
+  retrieval review CSV is present in either checked-out tree. Human-reviewed,
+  source-derived judgments are still required.
 - Historical at the 2026-12-05 capture: the fine-tuning JSONL then failed
   schema validation and there were no valid human-checked examples or model
   runs. PR #63 and the 2026-12-06 official dataset verification superseded that
   state; the current QLoRA training and base-model comparison are documented in
   the submission evidence. A hosted-model comparison has not been run.
 - A fresh balanced live collection has not been verified. On 2026-12-06, no
-  Product Hunt token environment variable was available in this checkout, and
-  `kubectl`/`minikube` were not available on PATH for checking a cluster Secret.
-  No credential was exposed and no collection was attempted.
+  `PRODUCTHUNT_ACCESS_TOKEN` environment variable or `.env` file was available
+  in this checkout; Docker, `kubectl`, and `minikube` were also unavailable.
+  The cluster Secret could not be checked. No credential was exposed and no
+  collection was attempted.
 - PR #53, PR #40, PR #54, and PR #55 are merged; their test, Docker, and
   SonarCloud checks passed. The PR #40 test-fraction validation fix is included
   in main.
