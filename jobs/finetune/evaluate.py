@@ -15,7 +15,10 @@ from jobs.finetune.modeling import (
     parse_prediction,
     resolve_workspace_path,
 )
-from jobs.finetune.prepare_dataset import load_examples
+from jobs.finetune.prepare_dataset import (
+    MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES,
+    load_examples,
+)
 
 
 def _metrics(rows: list[dict[str, Any]], predictions: list[dict[str, Any]]) -> dict[str, Any]:
@@ -162,6 +165,12 @@ def evaluate(
     max_new_tokens: int,
     workspace_root: Path = PROJECT_ROOT,
 ) -> dict[str, Any]:
+    if minimum_human_checked < MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES:
+        raise ValueError(
+            "minimum_human_checked must be at least "
+            f"{MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES}"
+        )
+
     test_file = resolve_workspace_path(
         test_file,
         workspace_root=workspace_root,
@@ -278,8 +287,14 @@ def main() -> None:
     parser.add_argument("--minimum-human-checked", type=int, default=60)
     parser.add_argument("--max-new-tokens", type=int, default=128)
     arguments = parser.parse_args()
-    if arguments.minimum_human_checked < 1 or arguments.max_new_tokens < 1:
-        parser.error("minimum-human-checked and max-new-tokens must be positive")
+    if (
+        arguments.minimum_human_checked < MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES
+        or arguments.max_new_tokens < 1
+    ):
+        parser.error(
+            "minimum-human-checked must be at least "
+            f"{MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES} and max-new-tokens must be positive"
+        )
     try:
         report = evaluate(
             arguments.test_file,

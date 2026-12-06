@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -54,6 +55,30 @@ def resolve_workspace_path(
     if not resolved.is_relative_to(root):
         raise ValueError(f"{path_name} must resolve inside the workspace root")
     return resolved
+
+
+def hash_directory_contents(directory: str | Path) -> str:
+    supplied = Path(directory)
+    if supplied.is_symlink() or not supplied.is_dir():
+        raise ValueError("Adapter artifact must be a non-symlink directory")
+    root = supplied.resolve()
+    entries = sorted(root.rglob("*"), key=lambda entry: entry.relative_to(root).as_posix())
+    if any(entry.is_symlink() for entry in entries):
+        raise ValueError("Adapter artifact must not contain symlinks")
+    files = [entry for entry in entries if entry.is_file()]
+    if not files:
+        raise ValueError("Adapter artifact directory is empty")
+
+    digest = hashlib.sha256()
+    for path in files:
+        relative_path = path.relative_to(root).as_posix().encode("utf-8")
+        digest.update(len(relative_path).to_bytes(8, "big"))
+        digest.update(relative_path)
+        digest.update(path.stat().st_size.to_bytes(8, "big"))
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+    return digest.hexdigest()
 
 
 def load_rubric(dimension: str) -> dict[str, Any]:

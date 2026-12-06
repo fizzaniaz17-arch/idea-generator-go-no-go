@@ -184,13 +184,11 @@ def test_jsonl_validator_rejects_split_conflicts_within_an_idea():
 def test_prepare_dataset_writes_splits_and_manifest(tmp_path):
     source = tmp_path / "scorer-examples.jsonl"
     output = tmp_path / "prepared"
-    _write_jsonl(source, _examples())
+    _write_jsonl(source, _examples(idea_count=64))
 
     manifest = prepare_dataset(
         source,
         output,
-        minimum_train_examples=12,
-        minimum_human_checked_test_examples=6,
         workspace_root=tmp_path,
     )
 
@@ -199,23 +197,22 @@ def test_prepare_dataset_writes_splits_and_manifest(tmp_path):
     train_ideas = {example["idea_id"] for example in train}
     test_ideas = {example["idea_id"] for example in test}
     assert train_ideas.isdisjoint(test_ideas)
-    assert manifest["dataset_examples"] == 18
-    assert manifest["train_examples"] + manifest["test_examples"] == 18
-    assert manifest["human_checked_test_examples"] == 6
+    assert manifest["dataset_examples"] == 384
+    assert manifest["train_examples"] == 306
+    assert manifest["test_examples"] == 78
+    assert manifest["human_checked_test_examples"] == 78
     assert set(manifest["train_idea_ids"]).isdisjoint(manifest["test_idea_ids"])
     assert json.loads((output / "manifest.json").read_text(encoding="utf-8")) == manifest
 
 
 def test_prepare_dataset_rejects_unreviewed_test_set(tmp_path):
     source = tmp_path / "scorer-examples.jsonl"
-    _write_jsonl(source, _examples(human_checked=False))
+    _write_jsonl(source, _examples(idea_count=64, human_checked=False))
 
     with pytest.raises(ValueError, match="human-checked"):
         prepare_dataset(
             source,
             tmp_path / "prepared",
-            minimum_train_examples=12,
-            minimum_human_checked_test_examples=1,
             workspace_root=tmp_path,
         )
 
@@ -249,8 +246,30 @@ def test_prepare_dataset_rejects_ideas_missing_any_v3_dimension(tmp_path):
         prepare_dataset(
             source,
             tmp_path / "prepared",
-            minimum_train_examples=1,
-            minimum_human_checked_test_examples=0,
+            workspace_root=tmp_path,
+        )
+
+
+def test_prepare_dataset_rejects_minimum_overrides_below_required_floors(tmp_path):
+    source = tmp_path / "unused.jsonl"
+    output = tmp_path / "prepared"
+
+    with pytest.raises(ValueError, match="minimum_train_examples must be at least 300"):
+        prepare_dataset(
+            source,
+            output,
+            minimum_train_examples=299,
+            workspace_root=tmp_path,
+        )
+
+    with pytest.raises(
+        ValueError,
+        match="minimum_human_checked_test_examples must be at least 60",
+    ):
+        prepare_dataset(
+            source,
+            output,
+            minimum_human_checked_test_examples=59,
             workspace_root=tmp_path,
         )
 
@@ -280,8 +299,6 @@ def test_prepare_dataset_rejects_paths_outside_workspace(tmp_path):
         prepare_dataset(
             source,
             tmp_path / "outside",
-            minimum_train_examples=12,
-            minimum_human_checked_test_examples=1,
             workspace_root=workspace,
         )
 
