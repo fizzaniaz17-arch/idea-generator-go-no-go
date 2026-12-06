@@ -133,8 +133,40 @@ python jobs/finetune/prepare_dataset.py `
 ```
 
 The preparation step requires at least 300 training rows, all six dimensions in both splits, at
-least 60 human-checked test rows, and no idea-ID leakage. Do not start fine-tuning until those
-checks pass.
+least 60 human-checked test rows, and no idea-ID leakage. Do not run official training or held-out
+evaluation until those checks pass.
+
+### Provisional synthetic-only training
+
+The following optional path prepares only the existing `suggested_split=train` rows. It is for a
+provisional experiment only: it never writes the test examples, does not mark any label reviewed,
+and does not permit official held-out evaluation.
+
+```powershell
+python -m jobs.finetune.prepare_provisional
+```
+
+This writes `jobs/finetune/prepared/provisional/train.jsonl` and a manifest recording both
+disjoint idea-ID sets. The 78 held-out example labels are not copied. The data are synthetic and
+all `human_checked` values remain false.
+
+The 306-row training partition needs a smaller *internal training-validation* fraction to retain
+the trainer's 300-fit-row minimum. The default 10% holds six of 51 training ideas out, leaving only
+270 fit rows. For a provisional run, 1% holds out one whole idea (six rows), leaving exactly 300
+fit rows:
+
+```powershell
+python -m jobs.finetune.train `
+  --train-file jobs/finetune/prepared/provisional/train.jsonl `
+  --output-dir jobs/finetune/runs/tinyllama-1.1b-provisional-seed42 `
+  --model-name TinyLlama/TinyLlama-1.1B-Chat-v1.0 `
+  --device auto `
+  --seed 42 `
+  --validation-fraction 0.01
+```
+
+This small internal validation set is not the held-out evaluation. Do not compare it as an official
+result; do not run the evaluator against the unreviewed 78-row test partition.
 
 ## Student profile setup
 
