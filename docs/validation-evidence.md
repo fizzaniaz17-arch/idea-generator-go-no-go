@@ -32,6 +32,8 @@ are still required before measuring or claiming retrieval quality.
 
 | Check | Result |
 |---|---|
+| Experiment branch `experiment/official-qlora-2026-12-06`, commit `0ad4014c10b0019b0b977a2a990dbc8d4d64f720`: `python -m pytest -q` | 253 passed; one existing Starlette deprecation warning |
+| Same experiment branch and commit: `python -m ruff check .` | Passed |
 | Collector worktree, branch `member2/third-source-snapshot`: `python -m pytest tests\test_snapshot_collection.py -q` | 4 passed |
 | Fine-tuning worktree, branch `member2/scorer-finetune`: `python -m pytest tests\test_finetune_dataset.py -q` | 12 passed |
 | Scorer worktree after restoring the explicit test-fraction range guard: `python -m pytest -q` and targeted Ruff | 136 passed; Ruff passed |
