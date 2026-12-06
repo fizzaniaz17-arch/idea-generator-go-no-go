@@ -97,7 +97,7 @@ Deliver one working vertical slice:
 1. User can register and save a profile.
 2. User can submit an idea.
 3. The system retrieves at least three seeded evidence cards.
-4. Four dimensions are scored.
+4. Six dimensions are scored.
 5. M11 returns a deterministic verdict.
 6. `/health`, `/ready`, `/runs/{id}`, and `/runs/{id}/trace` work.
 7. Gateway and verdict services run in Docker.

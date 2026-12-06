@@ -13,13 +13,13 @@ idea-grouped 80/20 fallback only when no assignments are present. Partial or con
 is rejected.
 
 The labels and scenarios remain synthetic; human review does not establish real-world demand,
-competitor validation, or market validation. No model training has been run. The available i7-13620H
-laptop has 8 GB RAM and integrated graphics and is suitable for code, tests, and data preparation,
-not LoRA fine-tuning. The code has a CPU mode, but full-precision CPU training of this 1.1B model
-is not practical on 8 GB RAM and is not a substitute for GPU validation. For the next training
-stage, use a modern CUDA GPU with at least 16 GB VRAM for this 1.1B FP16 LoRA setup; target 24 GB
-or more for a 3B model, with the exact requirement confirmed by a peak-memory trial on the selected
-hardware.
+competitor validation, or market validation. Official QLoRA training and evaluation have now been
+completed on an RTX A2000 Laptop GPU using an isolated Python 3.11.9 environment and a 4-bit NF4
+configuration. The run is distinct from the original FP16 LoRA setup and its 16 GB VRAM guidance.
+See [`../../docs/submission-evidence-2026-12-06.md`](../../docs/submission-evidence-2026-12-06.md)
+for the exact configuration, provenance, resource use, results, and limitations. The older
+Quadro M1200 readiness records below are historical evidence from a different machine, not the
+hardware used for the completed run.
 
 Each JSONL row in the scorer dataset has this shape:
 
@@ -158,8 +158,8 @@ python jobs/finetune/prepare_dataset.py `
 
 The preparation step requires at least 300 training rows, all six dimensions in both splits, at
 least 60 human-checked test rows, and no idea-ID leakage. These gates are satisfied by the current
-committed dataset after preparing the split; training remains a separate task requiring suitable
-GPU compute.
+committed dataset after preparing the split. The official training run is complete; see the
+submission evidence for its exact command and artifacts.
 
 ### Provisional synthetic-only training for unchecked datasets
 
@@ -331,13 +331,12 @@ base weights plus a 768 MiB reserve fit before moving the model to the GPU.
 Prompts include compact dimension-specific facts and cited evidence IDs. The
 trainer checks every prompt and target against the configured token budgets
 and fails instead of silently truncating examples.
-The Quadro M1200 is compute capability 5.0; 4-bit QLoRA is not used. The
-1.1B FP16 base weights are about 2.2 GB before training state, so this is a
-conservative edge-of-capacity run rather than a guarantee of fit. If the
-actual free VRAM is insufficient, use `--device cpu` with the same model and
-adapter method. CPU training avoids the GPU memory limit but will be
-substantially slower. No automatic model substitution or silent CPU fallback
-is performed when an explicitly requested CUDA device is unsupported.
+The historical readiness check used a Quadro M1200 (compute capability 5.0),
+which could not run the NF4 QLoRA configuration. The completed official run
+used a different RTX A2000 Laptop GPU and the separately documented NF4 QLoRA
+configuration. The original FP16 LoRA configuration remains unchanged; consult
+the submission evidence before selecting a training mode or interpreting
+historical hardware records.
 
 Training outputs, downloaded model caches, and prepared split files are local
 artifacts and must not be committed. `training_config.json` records the base

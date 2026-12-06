@@ -23,10 +23,21 @@ explicitly because `card_eval_async_team` is absent from that corpus, rather
 than reporting a misleading zero score. The evaluator accepts explicit corpus
 and query paths for a separately reviewed real-corpus set.
 
-No source-derived retrieval review CSV or human-reviewed query set is present
-in either checkout. Consequently, no real-corpus Recall@5/MRR@5 result is
-available. Human-authored or human-approved queries and relevance judgments
-are still required before measuring or claiming retrieval quality.
+No source-derived retrieval review CSV or observed user-query set is present in
+either checkout. An AI-assisted pilot now reuses the 20 existing synthetic
+fixture queries verbatim and labels the actual top-five results from the
+1,500-card snapshot. It has 100 ratings (58/33/9 for labels 0/1/2), macro
+Precision@5 0.42, and macro nDCG@5 0.784; one query had no relevant result in
+its top five. The CSV reviewer field says `Hamza Ahmad`; AI assistance is
+disclosed in its rationales, manifest, and AI-use log. These are judgments from
+the captured snapshot text; URLs were not independently checked live, and
+query suitability was not approved. Treat this as a clearly labeled pilot,
+not source-derived/user-query quality evidence. Recall@5/MRR@5 are not reported:
+the top-five-only labels do not establish exhaustive relevant-source ground
+truth. See
+[`real-corpus-review-guide.md`](../eval/retrieval/real-corpus-review-guide.md)
+and
+[`real-corpus-review-report-template.md`](../eval/retrieval/real-corpus-review-report-template.md).
 
 ## Passed
 
@@ -96,10 +107,11 @@ are still required before measuring or claiming retrieval quality.
 - A historical 2026-12-05 run returned results for all 20 written retrieval
   queries, but their synthetic relevance IDs matched 0/20 cards in the real
   snapshot. The reported Recall@5/MRR@5 of 0.00 was not valid quality evidence;
-  the evaluator now rejects that corpus/label mismatch. A review CSV with 196
-  candidates and 20 manual-add rows was mentioned in the earlier notes, but no
-  retrieval review CSV is present in either checked-out tree. Human-reviewed,
-  source-derived judgments are still required.
+  the evaluator now rejects that corpus/label mismatch. A separate
+  AI-assisted pilot CSV now exists, but its queries remain synthetic fixture
+  queries and its labels are not independent human judgments. Source-derived
+  or observed user queries and any required human confirmation remain
+  outstanding.
 - Historical at the 2026-12-05 capture: the fine-tuning JSONL then failed
   schema validation and there were no valid human-checked examples or model
   runs. PR #63 and the 2026-12-06 official dataset verification superseded that

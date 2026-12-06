@@ -1,0 +1,28 @@
+{
+  "authorization_note": "User reports instructor permission for agent-assisted review.",
+  "candidate_count": 100,
+  "candidate_source_counts": {
+    "github": 5,
+    "hackernews": 4,
+    "producthunt": 91
+  },
+  "corpus_card_count": 1500,
+  "corpus_path": "eval/cards.snapshot.json",
+  "corpus_sha256": "b454bfb2c765eccd91d22054cc093562fae23c89acea1936e83bec9609896775",
+  "corpus_source_counts": {
+    "github": 100,
+    "hackernews": 98,
+    "producthunt": 1302
+  },
+  "format_version": 1,
+  "queries_without_results": [],
+  "query_count": 20,
+  "query_path": "eval/retrieval/queries.jsonl",
+  "query_provenance_note": "Verbatim existing synthetic fixture queries; their relevant_card_ids were ignored. These are not source-derived or user-log queries.",
+  "query_sha256": "f3c51b6b5853ae58622b8c5a8418953aefbe027df94c52f7f1943b5b12a61a3d",
+  "relevance_labels_assigned": 100,
+  "retrieval_limit": 5,
+  "review_date": "2026-12-06",
+  "review_method": "Copilot AI-assisted relevance judgments from captured snapshot names, summaries, and text; live URLs were not independently checked.",
+  "reviewer": "Hamza Ahmad"
+}

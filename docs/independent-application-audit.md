@@ -2,6 +2,10 @@
 
 Audit date: 2026-12-04
 
+> Status update (2026-12-06): Official QLoRA training and held-out evaluation
+> are now complete; the adapter exists but is not integrated into the running
+> application. Other audit observations remain tied to the audit date below.
+
 Base commit: `f99c94273fd34443624b4c542287bb229a483225`
 
 Branch: `audit/application-readiness`
@@ -124,7 +128,9 @@ No Docker daemon smoke test was run. Docker Compose configuration was the only d
 ### High
 
 - Live end-to-end integration remains unverified.
-- Fine-tuned model adapter is absent/pending Member 1 work.
+- The official QLoRA adapter now exists and is documented in
+  [`submission-evidence-2026-12-06.md`](submission-evidence-2026-12-06.md);
+  application-level integration and live end-to-end validation remain unverified.
 - Kubernetes/runtime platform evidence remains unavailable.
 
 ### Medium
@@ -155,4 +161,4 @@ No fine-tuning, dataset, checkpoint, or Member 1-owned training files were chang
 
 The application core is substantially ready: gateway, profile, state machines, six-dimension schemas, deterministic verdict, UI, and focused tests are implemented and passing. Independent application fixes for capacity consistency and per-dimension explanations are verified.
 
-The project is not final submission-ready until Member 1 completes live model integration/evaluation and the team completes live Compose/Kubernetes/demo evidence. The fine-tuned adapter must not be represented as complete until training and official held-out evaluation evidence exist.
+The project is not final submission-ready until Member 1 completes live model integration/evaluation and the team completes live Compose/Kubernetes/demo evidence. Official QLoRA training and held-out evaluation evidence now exist; the adapter is not yet integrated into the application and must not be described as deployed.
