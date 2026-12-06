@@ -21,5 +21,7 @@ training rows across 51 ideas and evaluated on 78 reviewed held-out rows across
 it did not use held-out labels for training or model selection. No hosted-model
 comparison was run. See
 [`submission-evidence-2026-12-06.md`](../submission-evidence-2026-12-06.md)
-for configuration, hashes, results, and limitations. PR #64 remains open and
-unmerged; the experiment branch contains its required preflight safeguards.
+for configuration, hashes, results, and limitations. PR #64 was subsequently
+merged into `main`, which now contains its reviewed-holdout preflight. PR #66
+was merged at `ee42cf42b651001a0517a8a245c241a4eb3b3417`; follow-on documentation
+and retrieval-evaluator commits on the experiment branch are not yet in `main`.

@@ -32,21 +32,28 @@ counts and idea IDs, and the actual human-reviewed row count before loading
 model weights. Provisional synthetic training uses a separate output directory
 and is not official evaluation.
 
-The original checkout is `main` at
-`69f331a6de1e24258d8a3cfedd8c2700f8e6956e`. PR #64 is open at
-`0e081fb98f903363a7493bf4fcf6f9ff1f897281`; it has not been merged. The
-isolated experiment worktree is based on that PR head and does not alter the
-original `main` worktree. The exact prepared train/test files and manifest were
-generated and verified in the experiment worktree before model loading.
+At training time, the original local checkout was `main` at
+`69f331a6de1e24258d8a3cfedd8c2700f8e6956e`. The experiment worktree used PR #64
+head `0e081fb98f903363a7493bf4fcf6f9ff1f897281`, and the exact prepared
+train/test files and manifest were verified there before model loading. PR #64
+was later merged into `main`; the current remote main head is
+`c17e0dcaf991706733fcffc35e2900bc076b0ca0`, whose history contains the PR #64
+preflight commit. The original local `main` checkout remains at its earlier
+commit and was not changed by this work.
 
-The isolated branch is `experiment/official-qlora-2026-12-06`, currently based
-on `0e081fb98f903363a7493bf4fcf6f9ff1f897281`. It adds non-lowerable 300/60
+The official run was performed on
+`experiment/official-qlora-2026-12-06`, based at the time on
+`0e081fb98f903363a7493bf4fcf6f9ff1f897281`. It adds non-lowerable 300/60
 CLI/API floors, an optional NF4 QLoRA path, short-run loss/gradient/update
 checks, run metadata, and adapter/data provenance checks before evaluation.
 Focused tests, Ruff, CUDA/NF4 and paged-optimizer smoke checks, the genuine
 feasibility step, full training, and provenance-checked evaluation completed.
-The experiment changes and artifacts are isolated to this worktree and branch;
-this work does not merge PR #64 or alter `main`.
+PR #66 was merged at head `ee42cf42b651001a0517a8a245c241a4eb3b3417`; its CI
+checks passed. The later documentation/retrieval commits
+`1c84014268ba4bd8bce210603ac4f490553ce24f`,
+`7611cb9bf2bf7698409e35d01322c7ca01db47bc`, and
+`76078e33f286a2449816ad2a2c5312bba20ced55` are on the experiment branch after
+that merge and are not yet in `main`.
 
 ## Model configuration
 
