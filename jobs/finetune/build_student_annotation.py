@@ -333,9 +333,11 @@ def _make_scenario(
             (
                 f"{idea_id}#demand-{signal}",
                 "fictional campus interview" if signal <= 4 else "fictional course forum",
-                f"Simulated independent signal {signal}: a fictional participant describes "
-                f"the recurring problem '{domain['problem']}'. This is not a real interview "
-                "or research result.",
+                (
+                    f"Simulated independent signal {signal}: a fictional participant describes "
+                    f"the recurring problem '{domain['problem']}'. This is not a real interview "
+                    "or research result."
+                ),
             )
             for signal in range(1, 7)
         ]
