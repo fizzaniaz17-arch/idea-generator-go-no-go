@@ -148,7 +148,7 @@ All 78 held-out rows have been human-reviewed and approved; none of the 306 trai
 human-checked. Do not change their scores, rationales, review flags, or split assignments without
 the dataset owner's explicit review.
 
-After at least 60 test rows are genuinely human-checked, prepare the grouped split:
+For a dataset with at least 60 genuinely human-checked test rows, prepare the grouped split:
 
 ```powershell
 python jobs/finetune/prepare_dataset.py `
@@ -196,6 +196,13 @@ python -m jobs.finetune.train `
 This small internal validation set is not the held-out evaluation. Do not compare it as an official
 result. The current reviewed dataset uses the official evaluator below; the provisional evaluator
 here applies only to a separate, entirely unchecked synthetic dataset and its AI-review overlay.
+
+Adapter evaluation requires the run's `training_config.json` and the adapter's
+`training_provenance.json` sidecar. Before inference, it verifies the sidecar hash and its training
+configuration, run ID, training-data and manifest hashes, fit/validation split IDs and counts,
+the configured relative adapter path, and a SHA-256 digest of every adapter file. Missing or
+mismatched provenance is rejected. This verifies consistency of the recorded artifacts; it is not
+a signed, independent attestation that training executed exactly as recorded.
 
 For an explicitly provisional comparison on the synthetic held-out set, record the base-model
 result before training, then compare the adapter against that same baseline after training. The
@@ -335,5 +342,9 @@ is performed when an explicitly requested CUDA device is unsupported.
 Training outputs, downloaded model caches, and prepared split files are local
 artifacts and must not be committed. `training_config.json` records the base
 model revision, training/validation idea IDs, seed, LoRA settings, hardware,
-and training log history. Evaluation requires at least 60 human-checked test
+and training log history; the adapter sidecar binds the run configuration and dataset/split
+identity to the adapter files. Evaluation requires at least 60 human-checked test
 rows; any unchecked rows in the test split are explicitly excluded from metrics.
+The 300-fit-example and 60-human-checked-evaluation minimums are mandatory floors. The training,
+evaluation, and dataset-preparation APIs reject configurable values below those floors; their CLI
+options cannot lower them.

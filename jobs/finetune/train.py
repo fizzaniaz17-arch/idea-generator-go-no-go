@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 import random
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -10,11 +11,12 @@ from typing import Any
 from jobs.finetune.modeling import (
     DIMENSIONS,
     PROJECT_ROOT,
+    hash_directory_contents,
     make_prompt,
     resolve_workspace_path,
     target_json,
 )
-from jobs.finetune.prepare_dataset import load_examples
+from jobs.finetune.prepare_dataset import MINIMUM_TRAIN_EXAMPLES, load_examples
 
 
 def _idea_split(
@@ -178,6 +180,11 @@ class _CausalCollator:
 
 
 def _train(arguments: argparse.Namespace) -> dict[str, Any]:
+    if arguments.minimum_train_examples < MINIMUM_TRAIN_EXAMPLES:
+        raise ValueError(
+            f"minimum_train_examples must be at least {MINIMUM_TRAIN_EXAMPLES}"
+        )
+
     import torch
     from peft import LoraConfig, TaskType, get_peft_model
     from transformers import (
@@ -305,17 +312,21 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
     tokenizer.save_pretrained(output_dir / "adapter")
     trainer.save_state()
 
-    model_config = {
-        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+    adapter_dir = output_dir / "adapter"
+    training_run_id = uuid.uuid4().hex
+    base_model_commit = getattr(model.config, "_commit_hash", None)
+    training_data_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
+    training_manifest_sha256 = hashlib.sha256(
+        manifest_path.read_bytes()
+    ).hexdigest()
+    training_provenance = {
+        "schema_version": 1,
+        "training_run_id": training_run_id,
         "base_model": arguments.model_name,
         "requested_model_revision": arguments.model_revision,
-        "base_model_commit": getattr(model.config, "_commit_hash", None),
-        "adapter_path": "adapter",
-        "training_data": str(source),
-        "training_manifest_sha256": hashlib.sha256(
-            manifest_path.read_bytes()
-        ).hexdigest(),
-        "training_data_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+        "base_model_commit": base_model_commit,
+        "training_data_sha256": training_data_sha256,
+        "training_manifest_sha256": training_manifest_sha256,
         "train_examples_before_validation_split": len(examples),
         "minimum_fit_examples": arguments.minimum_train_examples,
         "fit_examples": len(fit_rows),
@@ -338,6 +349,20 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
         "lora_rank": arguments.lora_rank,
         "lora_alpha": arguments.lora_alpha,
         "lora_dropout": arguments.lora_dropout,
+    }
+    provenance_bytes = (
+        json.dumps(training_provenance, indent=2, sort_keys=True) + "\n"
+    ).encode("utf-8")
+    (adapter_dir / "training_provenance.json").write_bytes(provenance_bytes)
+    model_config = {
+        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        **training_provenance,
+        "adapter_path": "adapter",
+        "training_provenance_sha256": hashlib.sha256(
+            provenance_bytes
+        ).hexdigest(),
+        "adapter_sha256": hash_directory_contents(adapter_dir),
+        "training_data": str(source),
         "training_log_history": trainer.state.log_history,
     }
     (output_dir / "training_config.json").write_text(
@@ -369,6 +394,10 @@ def main() -> None:
     parser.add_argument("--lora-alpha", type=int, default=16)
     parser.add_argument("--lora-dropout", type=float, default=0.05)
     arguments = parser.parse_args()
+    if arguments.minimum_train_examples < MINIMUM_TRAIN_EXAMPLES:
+        parser.error(
+            f"minimum-train-examples must be at least {MINIMUM_TRAIN_EXAMPLES}"
+        )
     if arguments.epochs <= 0 or arguments.learning_rate <= 0:
         parser.error("epochs and learning-rate must be positive")
     if arguments.gradient_accumulation_steps < 1:
