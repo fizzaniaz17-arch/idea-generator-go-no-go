@@ -232,11 +232,14 @@ Verify PyTorch CUDA support before downloading the model:
   --output jobs/finetune/evidence/environment-setup.json
 ```
 
-The dataset validator must pass first. It writes an 80/20 split grouped by
-`idea_id`; the training program accepts only the resulting `train.jsonl` next
-to its `manifest.json`. It deterministically holds out another 10% of training
+The strict dataset validator must pass first. It writes an 80/20 split grouped
+by `idea_id`; the training program accepts only the resulting `train.jsonl`
+next to its `manifest.json`. It deterministically holds out 1% of training
 ideas for validation and requires at least 300 examples remain in the fitting
-split. The separate `test.jsonl` is never opened by training:
+split. For the current annotation handoff (306 training rows across 51 ideas),
+this reserves one idea (six rows), leaving exactly 300 fit rows. Validation on
+one idea is weak and must be treated only as a training signal, not a reliable
+generalization estimate. The separate `test.jsonl` is never opened by training:
 
 ```powershell
 & "$env:LOCALAPPDATA\idea-generator-finetune-py313\Scripts\python.exe" -m jobs.finetune.prepare_dataset `
@@ -248,6 +251,7 @@ split. The separate `test.jsonl` is never opened by training:
   --output-dir jobs/finetune/runs/tinyllama-1.1b-seed42 `
   --model-name TinyLlama/TinyLlama-1.1B-Chat-v1.0 `
   --device auto `
+  --validation-fraction 0.01 `
   --seed 42
 & "$env:LOCALAPPDATA\idea-generator-finetune-py313\Scripts\python.exe" -m jobs.finetune.evaluate `
   --test-file jobs/finetune/prepared/test.jsonl `
