@@ -13,6 +13,7 @@ from jobs.finetune.modeling import (
     generate_prediction,
     load_model_and_tokenizer,
     parse_prediction,
+    resolve_workspace_path,
 )
 from jobs.finetune.prepare_dataset import load_examples
 
@@ -159,7 +160,24 @@ def evaluate(
     device: str,
     minimum_human_checked: int,
     max_new_tokens: int,
+    workspace_root: Path = PROJECT_ROOT,
 ) -> dict[str, Any]:
+    test_file = resolve_workspace_path(
+        test_file,
+        workspace_root=workspace_root,
+        path_name="test_file",
+    )
+    output_file = resolve_workspace_path(
+        output_file,
+        workspace_root=workspace_root,
+        path_name="output_file",
+    )
+    if adapter_path is not None:
+        adapter_path = resolve_workspace_path(
+            adapter_path,
+            workspace_root=workspace_root,
+            path_name="adapter_path",
+        )
     examples = load_examples(test_file)
     rows = [example for example in examples if example["human_checked"]]
     if {row["dimension"] for row in rows} != set(DIMENSIONS):

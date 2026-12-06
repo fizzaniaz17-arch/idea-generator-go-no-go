@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from jobs.finetune.modeling import resolve_workspace_path
+
 
 def collect_environment() -> dict[str, Any]:
     result: dict[str, Any] = {
@@ -59,8 +61,9 @@ def main() -> None:
     report = collect_environment()
     output = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if arguments.output:
-        arguments.output.parent.mkdir(parents=True, exist_ok=True)
-        arguments.output.write_text(output, encoding="utf-8")
+        destination = resolve_workspace_path(arguments.output, path_name="output")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(output, encoding="utf-8")
     print(output, end="")
 
 

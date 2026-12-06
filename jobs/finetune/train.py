@@ -7,7 +7,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from jobs.finetune.modeling import DIMENSIONS, PROJECT_ROOT, make_prompt, target_json
+from jobs.finetune.modeling import (
+    DIMENSIONS,
+    PROJECT_ROOT,
+    make_prompt,
+    resolve_workspace_path,
+    target_json,
+)
 from jobs.finetune.prepare_dataset import load_examples
 
 
@@ -78,8 +84,14 @@ def _encode_rows(
 
 def _load_training_examples(
     source: Path,
+    *,
+    workspace_root: Path = PROJECT_ROOT,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    source = source.resolve()
+    source = resolve_workspace_path(
+        source,
+        workspace_root=workspace_root,
+        path_name="train_file",
+    )
     if source.name != "train.jsonl":
         raise ValueError("Training input must be the prepared train.jsonl, never test.jsonl")
     manifest_path = source.parent / "manifest.json"
@@ -96,6 +108,39 @@ def _load_training_examples(
     if not test_ideas or not train_ideas.isdisjoint(test_ideas):
         raise ValueError("Training and test idea IDs are missing or overlap in the manifest")
     return examples, manifest
+
+
+def _training_device(requested_device: str, torch: Any) -> str:
+    device = (
+        "cuda"
+        if requested_device == "auto" and torch.cuda.is_available()
+        else requested_device
+    )
+    if device == "auto":
+        return "cpu"
+    if device != "cuda":
+        return device
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA requested but unavailable")
+    capability = torch.cuda.get_device_capability()
+    architecture = f"sm_{capability[0]}{capability[1]}"
+    if architecture not in torch.cuda.get_arch_list():
+        raise RuntimeError(
+            f"PyTorch CUDA wheel does not include {architecture}; "
+            "use --device cpu or install a compatible build"
+        )
+    return device
+
+
+def _check_cuda_memory(model: Any, torch: Any) -> None:
+    estimated_bytes = model.num_parameters() * 2
+    free_bytes, _ = torch.cuda.mem_get_info()
+    reserve_bytes = 768 * 1024 * 1024
+    if estimated_bytes + reserve_bytes > free_bytes:
+        raise RuntimeError(
+            "Base-model weights plus a 768 MiB training reserve exceed free GPU "
+            "memory; use --device cpu or a smaller supported model"
+        )
 
 
 class _CausalCollator:
@@ -136,7 +181,7 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
     )
 
     source = arguments.train_file.resolve()
-    examples, manifest = _load_training_examples(source)
+    examples, _ = _load_training_examples(source)
     manifest_path = source.parent / "manifest.json"
     if {row["dimension"] for row in examples} != set(DIMENSIONS):
         raise ValueError("Training split must contain all six rubric dimensions")
@@ -152,20 +197,7 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
             f"at least {arguments.minimum_train_examples} are required"
         )
     set_seed(arguments.seed)
-    device = "cuda" if arguments.device == "auto" and torch.cuda.is_available() else arguments.device
-    if device == "auto":
-        device = "cpu"
-    if device == "cuda":
-        if not torch.cuda.is_available():
-            raise RuntimeError("CUDA requested but unavailable")
-        arch_list = torch.cuda.get_arch_list()
-        capability = torch.cuda.get_device_capability()
-        arch_tag = f"sm_{capability[0]}{capability[1]}"
-        if arch_tag not in arch_list:
-            raise RuntimeError(
-                f"PyTorch CUDA wheel does not include {arch_tag}; "
-                "use --device cpu or install a compatible build"
-            )
+    device = _training_device(arguments.device, torch)
 
     tokenizer = AutoTokenizer.from_pretrained(
         arguments.model_name,
@@ -183,14 +215,7 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
         revision=arguments.model_revision,
     )
     if device == "cuda":
-        estimated_bytes = model.num_parameters() * 2
-        free_bytes, _ = torch.cuda.mem_get_info()
-        reserve_bytes = 768 * 1024 * 1024
-        if estimated_bytes + reserve_bytes > free_bytes:
-            raise RuntimeError(
-                "Base-model weights plus a 768 MiB training reserve exceed free GPU "
-                "memory; use --device cpu or a smaller supported model"
-            )
+        _check_cuda_memory(model, torch)
 
     model.config.use_cache = False
     if arguments.gradient_checkpointing:
@@ -229,7 +254,10 @@ def _train(arguments: argparse.Namespace) -> dict[str, Any]:
         max_length=arguments.max_length,
         max_target_tokens=arguments.max_target_tokens,
     )
-    output_dir = arguments.output_dir.resolve()
+    output_dir = resolve_workspace_path(
+        arguments.output_dir,
+        path_name="output_dir",
+    )
     output_dir.mkdir(parents=True, exist_ok=True)
     training_args = TrainingArguments(
         output_dir=str(output_dir / "checkpoints"),

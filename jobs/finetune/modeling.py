@@ -1,5 +1,4 @@
 import json
-import re
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +12,20 @@ DIMENSIONS = (
     "learning",
 )
 _RUBRIC_CACHE: dict[str, dict[str, Any]] = {}
+
+
+def resolve_workspace_path(
+    path: str | Path,
+    *,
+    workspace_root: str | Path = PROJECT_ROOT,
+    path_name: str = "path",
+) -> Path:
+    root = Path(workspace_root).resolve()
+    supplied = Path(path)
+    resolved = (root / supplied).resolve() if not supplied.is_absolute() else supplied.resolve()
+    if not resolved.is_relative_to(root):
+        raise ValueError(f"{path_name} must resolve inside the workspace root")
+    return resolved
 
 
 def load_rubric(dimension: str) -> dict[str, Any]:
@@ -65,8 +78,12 @@ def target_json(example: dict[str, Any]) -> str:
 
 def parse_prediction(text: str) -> dict[str, Any] | None:
     candidate = text.strip()
-    candidate = re.sub(r"\A```(?:json)?\s*", "", candidate, flags=re.IGNORECASE)
-    candidate = re.sub(r"\s*```\Z", "", candidate)
+    if candidate.startswith("```"):
+        candidate = candidate[3:].lstrip()
+        if candidate[:4].casefold() == "json":
+            candidate = candidate[4:].lstrip()
+        if candidate.endswith("```"):
+            candidate = candidate[:-3].rstrip()
     start = candidate.find("{")
     end = candidate.rfind("}")
     if start < 0 or end < start:

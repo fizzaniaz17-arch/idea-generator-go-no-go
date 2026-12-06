@@ -4,7 +4,12 @@ import pytest
 
 from jobs.finetune import evaluate as evaluation
 from jobs.finetune.evaluate import _metrics
-from jobs.finetune.modeling import load_rubric, make_prompt, parse_prediction
+from jobs.finetune.modeling import (
+    load_rubric,
+    make_prompt,
+    parse_prediction,
+    resolve_workspace_path,
+)
 from jobs.finetune.train import _idea_split, _load_training_examples
 from jobs.finetune.prepare_dataset import DIMENSIONS, split_by_idea
 
@@ -81,7 +86,14 @@ def test_training_loader_rejects_test_split(tmp_path):
     test_file.write_text("", encoding="utf-8")
 
     with pytest.raises(ValueError, match="never test.jsonl"):
-        _load_training_examples(test_file)
+        _load_training_examples(test_file, workspace_root=tmp_path)
+
+
+def test_workspace_paths_reject_traversal(tmp_path):
+    outside = tmp_path.parent / "outside.json"
+
+    with pytest.raises(ValueError, match="inside the workspace root"):
+        resolve_workspace_path(outside, workspace_root=tmp_path)
 
 
 def test_training_loader_checks_disjoint_manifest_idea_ids(tmp_path):
@@ -105,7 +117,7 @@ def test_training_loader_checks_disjoint_manifest_idea_ids(tmp_path):
         encoding="utf-8",
     )
 
-    loaded, _ = _load_training_examples(train_file)
+    loaded, _ = _load_training_examples(train_file, workspace_root=tmp_path)
 
     assert loaded == train_rows
 
@@ -133,6 +145,7 @@ def test_evaluation_excludes_unreviewed_rows(tmp_path, monkeypatch):
         device="cpu",
         minimum_human_checked=1,
         max_new_tokens=8,
+        workspace_root=tmp_path,
     )
 
     assert report["test_rows_total"] == len(rows)

@@ -38,6 +38,8 @@ The recorded machine-readable probe is
 [`environment-setup-2026-12-06.json`](./environment-setup-2026-12-06.json).
 The resolved package lock is
 [`requirements-lock-2026-12-06.txt`](./requirements-lock-2026-12-06.txt).
+The selected model's CUDA load/LoRA-attachment smoke evidence is
+[`model-smoke-2026-12-06.json`](./model-smoke-2026-12-06.json).
 The configured model is `TinyLlama/TinyLlama-1.1B-Chat-v1.0` with FP16 LoRA on CUDA,
 gradient checkpointing, batch size 1, gradient accumulation 8, sequence length
 512, and rank 8. The training command checks the wheel architecture and free
@@ -45,8 +47,14 @@ VRAM before moving model weights to the GPU. Its estimated base weights are
 about 2.2 GB; with a 768 MiB training reserve it is close to this machine's
 usable VRAM and remains subject to the runtime preflight. If that memory check
 fails, the same model/adapter pipeline has an explicit `--device cpu` mode;
-CPU training will be much slower. No model weights have been downloaded and
-GPU training memory fit has not been measured with model weights loaded.
+CPU training will be much slower. The base checkpoint at revision
+`fe8a4ea1ffedaf415f4da2f062534de366a451e6` was downloaded to the external
+Hugging Face cache, loaded in FP16 on the GPU, and generated a short generic
+smoke response. The expected LoRA target modules attached successfully with
+6,307,840 trainable adapter parameters; base-plus-adapter allocated memory was
+2,227,425,792 bytes. The smoke prompt was not a scorer example and generated an
+out-of-range score of 10, so it is explicitly not evaluation evidence. No
+training optimizer step or peak training-memory run has been done.
 
 ## Pipeline implemented
 
@@ -98,10 +106,10 @@ quality, identify genuinely reviewed rows, and confirm the grouped split.
 ## Checks run
 
 ```text
-python -m pytest -q tests/test_finetune_dataset.py tests/test_finetune_pipeline.py
-18 passed
+python -m pytest -q tests/test_finetune_dataset.py tests/test_finetune_pipeline.py tests/test_scorer.py
+33 passed
 
-python -m ruff check jobs/finetune tests/test_finetune_dataset.py tests/test_finetune_pipeline.py
+python -m ruff check jobs/finetune tests/test_finetune_dataset.py tests/test_finetune_pipeline.py tests/test_scorer.py
 All checks passed!
 
 Isolated PyTorch probe and 16x16 CUDA matmul smoke test:
@@ -113,6 +121,7 @@ Isolated Transformers/PEFT/Trainer import and TrainingArguments API check
 passed.
 
 Training/evaluation/environment CLI --help checks passed in the isolated env.
+Workspace path guard rejects an output path outside the repository.
 ```
 
 Dataset preparation still correctly stops at the absent input:
@@ -124,7 +133,9 @@ error: [Errno 2] No such file or directory: 'D:\\5th semester\\SCD\\SCD Project\
 
 No training run, checkpoint, loss curve, base evaluation, fine-tuned
 evaluation, latency measurement, or hosted-model comparison exists yet.
-There are no measured results to support an improvement claim.
+The base-model load and generic generation were smoke-tested only; no
+human-checked scorer test examples were evaluated. There are no measured
+scoring results to support an improvement claim.
 
 ## Reproduction after the dataset arrives
 
