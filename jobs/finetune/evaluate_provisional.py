@@ -359,6 +359,17 @@ def evaluate_provisional(
     )
     results = _model_metrics(original_rows, audited_rows, predictions)
     model_type = "adapter" if adapter_path is not None else "base"
+    training_config_hash = None
+    if training_config_path is not None:
+        root = Path(workspace_root).resolve()
+        training_config_path = Path(training_config_path).resolve()
+        if not training_config_path.is_relative_to(root):
+            raise ValueError(
+                "training_config_path must resolve inside the workspace root"
+            )
+        training_config_hash = hashlib.sha256(
+            training_config_path.read_bytes()
+        ).hexdigest()
     report: dict[str, Any] = {
         "evaluation_type": "provisional AI-reviewed synthetic benchmark",
         "official_human_evaluation": False,
@@ -367,11 +378,7 @@ def evaluate_provisional(
         "base_model": base_model,
         "model_revision": model_revision,
         "adapter_path": str(adapter_path.resolve()) if adapter_path else None,
-        "training_config_sha256": (
-            hashlib.sha256(training_config_path.read_bytes()).hexdigest()
-            if training_config_path
-            else None
-        ),
+        "training_config_sha256": training_config_hash,
         "dataset_path": str(dataset_path),
         "dataset_sha256": hashlib.sha256(dataset_path.read_bytes()).hexdigest(),
         "ai_review_path": str(audit_path),
