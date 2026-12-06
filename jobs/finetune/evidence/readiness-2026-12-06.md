@@ -1,6 +1,6 @@
 # Scorer fine-tuning implementation and execution status — 2026-12-06
 
-**Pipeline prepared and GPU stack verified. Model training/evaluation remain blocked on the real reviewed dataset.**
+**Pipeline prepared and GPU stack verified. The annotation handoff is now available, but training/evaluation remain blocked because none of its held-out test rows have been human-checked.**
 
 ## Repository and coordination
 
@@ -9,7 +9,8 @@
 - Starting point: `origin/main` at `1c730424665d1c35aff30dee02a051ec8bb797d6`
 - Dataset request: [issue #58](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/58)
 - Pull request: [#59](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/59)
-- Member 1 was asked on issue #58 for the two dataset paths, exact source branch/SHA, CSV schema, review status, and split/leakage confirmation. No reply or dataset commit is available yet.
+- The annotation owner supplied the dataset on [`member2/scorer-student-annotation`](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/tree/member2/scorer-student-annotation) at `f99c94273fd34443624b4c542287bb229a483225`, in open [PR #60](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/60).
+- The handoff and review request are recorded on [issue #58](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/58#issuecomment-7455941075). A reviewer was asked to personally review at least 60 of the held-out rows and provide a new exact SHA.
 
 ## Isolated training environment
 
@@ -85,32 +86,45 @@ adapters must remain outside source control.
 
 ## Dataset status and blocker
 
-As of this check, both required sources are absent from this checkout and
-fetched repository branches:
+The annotation branch's actual files were checked in an isolated worktree at
+the exact handoff SHA. The student CSV converts to JSONL with records matching
+the committed JSONL. It contains 384 unique examples, 64 for each v3 dimension,
+and a suggested split of 306 train / 78 test rows across 51 / 13 idea groups;
+the train and test idea IDs are disjoint. All examples are explicitly
+synthetic student scenarios. The Product Hunt CSV is a separate blank-label
+reference packet and was not used.
 
-- `jobs/finetune/scorer-annotation.csv`
-- `eval/scorer-labelled-set.jsonl`
+The dataset contains zero human-checked examples, including zero of the 78
+test rows. Structural `--validate-only` output reports that fact but does not
+enforce training readiness. Strict preparation exits with status 2:
 
-The only existing `eval/labelled-set.jsonl` row is an unrelated legacy verdict
-example and is not scorer data. No CSV headers or converter implementation are
-available to safely infer a conversion schema. No labels were generated or
-marked `human_checked`; no local application records were reused as
-annotations. Therefore row validity, six-dimension coverage in the dataset,
-the required >=300 training examples, >=60 human-checked test examples,
-human approval, and real-data split leakage cannot yet be verified.
+```text
+error: Test split has 0 human-checked examples; at least 60 are required
+```
 
-The dataset owner has been directly requested on issue #58 to provide the
-canonical files and exact branch/commit SHA, confirm v3 dimension and label
-quality, identify genuinely reviewed rows, and confirm the grouped split.
+The annotation converter and structural checks pass, but the dataset is not
+ready for training or held-out evaluation. No review flag was changed. The
+annotation team was asked on issue #58 to have a person review at least 60
+test rows, update both source CSV and JSONL, and provide the new exact commit.
+Machine-readable verification is in
+[`dataset-validation-f99c942-2026-12-06.json`](./dataset-validation-f99c942-2026-12-06.json).
+
+Training configuration was adjusted for this dataset's 306 training rows:
+the deterministic validation holdout is one training idea (six rows), leaving
+300 fit rows while keeping idea IDs disjoint. That one-idea validation set is
+weak and is not a substitute for the untouched held-out test set.
 
 ## Checks run
 
 ```text
 python -m pytest -q tests/test_finetune_dataset.py tests/test_finetune_pipeline.py tests/test_scorer.py
-33 passed
+34 passed
 
 python -m ruff check jobs/finetune tests/test_finetune_dataset.py tests/test_finetune_pipeline.py tests/test_scorer.py
 All checks passed!
+
+python -m pytest -q tests/test_finetune_annotation.py tests/test_finetune_dataset.py
+28 passed on the annotation handoff worktree
 
 Isolated PyTorch probe and 16x16 CUDA matmul smoke test:
 torch 2.7.1+cu118; CUDA 11.8; CUDA available True
@@ -124,15 +138,16 @@ Training/evaluation/environment CLI --help checks passed in the isolated env.
 Workspace path guard rejects an output path outside the repository.
 ```
 
-Dataset preparation still correctly stops at the absent input:
+Strict dataset preparation correctly rejects the unreviewed handoff:
 
 ```text
 python jobs/finetune/prepare_dataset.py --input eval/scorer-labelled-set.jsonl --output-dir jobs/finetune/prepared
-error: [Errno 2] No such file or directory: 'D:\\5th semester\\SCD\\SCD Project\\eval\\scorer-labelled-set.jsonl'
+error: Test split has 0 human-checked examples; at least 60 are required
 ```
 
-No training run, checkpoint, loss curve, base evaluation, fine-tuned
-evaluation, latency measurement, or hosted-model comparison exists yet.
+The source dataset is now present on PR #60, but no training run, checkpoint,
+loss curve, base evaluation, fine-tuned evaluation, latency measurement, or
+hosted-model comparison exists yet.
 The base-model load and generic generation were smoke-tested only; no
 human-checked scorer test examples were evaluated. There are no measured
 scoring results to support an improvement claim.
@@ -164,5 +179,6 @@ $python = "$env:LOCALAPPDATA\idea-generator-finetune-py313\Scripts\python.exe"
 
 The first command must pass before training. The training loader independently
 rejects a test filename, requires the generated split manifest and disjoint
-idea-ID sets, and trains only the fitting rows. Evaluation requires at least
+idea-ID sets, and trains only the fitting rows. Its default 1% validation
+holdout reserves one of the 51 training ideas for this dataset. Evaluation requires at least
 60 human-checked test examples and never includes unchecked labels in metrics.

@@ -1,0 +1,51 @@
+{
+  "source": {
+    "repository": "fizzaniaz17-arch/idea-generator-go-no-go",
+    "branch": "member2/scorer-student-annotation",
+    "commit": "f99c94273fd34443624b4c542287bb229a483225",
+    "pull_request": 60,
+    "csv": "jobs/finetune/scorer-annotation.csv",
+    "jsonl": "eval/scorer-labelled-set.jsonl"
+  },
+  "conversion": {
+    "generated_record_count": 384,
+    "committed_record_count": 384,
+    "parsed_records_match": true,
+    "unique_example_ids": 384
+  },
+  "dataset": {
+    "scenario_types": ["synthetic_student_scenario"],
+    "dimension_counts": {
+      "competition": 64,
+      "demand_pain": 64,
+      "differentiation": 64,
+      "feasibility": 64,
+      "learning": 64,
+      "risk": 64
+    },
+    "suggested_split_counts": {
+      "train": 306,
+      "test": 78
+    },
+    "train_idea_groups": 51,
+    "test_idea_groups": 13,
+    "train_test_idea_overlap": [],
+    "human_checked_test_rows": 0
+  },
+  "validation": {
+    "structural_validate_only_exit_code": 0,
+    "structural_validate_only_human_checked_examples": 0,
+    "strict_prepare_exit_code": 2,
+    "strict_prepare_error": "Test split has 0 human-checked examples; at least 60 are required"
+  },
+  "tests": {
+    "command": "python -m pytest -q tests/test_finetune_annotation.py tests/test_finetune_dataset.py",
+    "result": "28 passed",
+    "pipeline_tests": "34 passed",
+    "ruff": "All checks passed"
+  },
+  "training": {
+    "started": false,
+    "reason": "Strict dataset readiness requires at least 60 human-checked test examples; the handoff has 0."
+  }
+}

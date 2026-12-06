@@ -352,7 +352,7 @@ def main() -> None:
     parser.add_argument("--epochs", type=float, default=3)
     parser.add_argument("--learning-rate", type=float, default=2e-4)
     parser.add_argument("--gradient-accumulation-steps", type=int, default=8)
-    parser.add_argument("--validation-fraction", type=float, default=0.1)
+    parser.add_argument("--validation-fraction", type=float, default=0.01)
     parser.add_argument("--minimum-train-examples", type=int, default=300)
     parser.add_argument("--max-length", type=int, default=512)
     parser.add_argument("--max-target-tokens", type=int, default=128)

@@ -81,6 +81,22 @@ def test_validation_split_is_reproducible_and_separated_by_idea():
     assert {row["idea_id"] for row in validation} == set(validation_ideas)
 
 
+def test_default_sized_training_set_keeps_300_fit_rows():
+    examples = _examples(51)
+
+    fit, validation, fit_ideas, validation_ideas = _idea_split(
+        examples,
+        seed=42,
+        validation_fraction=0.01,
+    )
+
+    assert len(fit) == 300
+    assert len(validation) == 6
+    assert len(fit_ideas) == 50
+    assert len(validation_ideas) == 1
+    assert set(fit_ideas).isdisjoint(validation_ideas)
+
+
 def test_training_loader_rejects_test_split(tmp_path):
     test_file = tmp_path / "test.jsonl"
     test_file.write_text("", encoding="utf-8")
