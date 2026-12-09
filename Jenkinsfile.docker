@@ -1,0 +1,71 @@
+pipeline {
+  agent { label 'docker-linux' }
+  options {
+    disableConcurrentBuilds()
+  }
+  parameters {
+    string(
+      name: 'IMAGE_PREFIX',
+      defaultValue: 'ghcr.io/fizzaniaz17-arch/idea-validator',
+      description: 'GHCR image prefix; the pipeline appends each service name.'
+    )
+  }
+  environment {
+    GHCR_HOST = 'ghcr.io'
+  }
+  stages {
+    stage('Validate configuration') {
+      steps {
+        sh '''
+          command -v git >/dev/null || { echo "Git is required on the docker-linux agent." >&2; exit 1; }
+          command -v python3 >/dev/null || { echo "python3 is required on the docker-linux agent." >&2; exit 1; }
+          command -v docker >/dev/null || { echo "Docker CLI is required on the docker-linux agent." >&2; exit 1; }
+          docker info >/dev/null 2>&1 || { echo "The Docker daemon is unavailable to the docker-linux agent." >&2; exit 1; }
+        '''
+        script {
+          def imagePrefix = params.IMAGE_PREFIX?.trim()
+          if (!imagePrefix?.startsWith("${env.GHCR_HOST}/") || imagePrefix.endsWith('/')) {
+            error("IMAGE_PREFIX must start with ${env.GHCR_HOST}/ and must not end with /.")
+          }
+          env.IMAGE_PREFIX = imagePrefix
+          env.TAG = sh(script: 'git rev-parse --short=7 HEAD', returnStdout: true).trim()
+        }
+      }
+    }
+    stage('Test') {
+      steps {
+        sh 'python3 -m pip install -r requirements-dev.txt'
+        sh 'python3 -m ruff check .'
+        sh 'python3 -m pytest -q'
+      }
+    }
+    stage('Retrieval & Evaluation Gate') {
+      steps {
+        sh 'python3 -m eval.retrieval.validate_review --csv eval/retrieval/source_derived/source-derived-review.csv'
+        sh 'python3 -m eval.retrieval.evaluate --cards eval/retrieval/cards.json --queries eval/retrieval/queries.jsonl'
+      }
+    }
+    stage('Build') {
+      steps {
+        sh 'sh scripts/build_images.sh "$TAG"'
+      }
+    }
+    stage('Push to GHCR') {
+      steps {
+        withCredentials([usernamePassword(
+          credentialsId: 'ghcr-push',
+          usernameVariable: 'GHCR_USERNAME',
+          passwordVariable: 'GHCR_TOKEN'
+        )]) {
+          sh '''
+            set +x
+            set -eu
+            trap 'docker logout "$GHCR_HOST" >/dev/null 2>&1 || true' EXIT
+            printf '%s' "$GHCR_TOKEN" | docker login "$GHCR_HOST" --username "$GHCR_USERNAME" --password-stdin
+            sh scripts/push_images.sh "$TAG" "$IMAGE_PREFIX"
+          '''
+        }
+      }
+    }
+  }
+}

@@ -171,10 +171,22 @@ kubectl create secret generic producthunt-credentials -n idea-validator `
   --from-literal=access-token='<local-token>'
 ```
 
-Set `IMAGE_PREFIX` in Jenkins to the registry/repository prefix that the
-deployment can pull from, for example `ghcr.io/<owner>/idea-validator`. Ensure
-the Jenkins agent is authenticated to push and the cluster can pull those
-images. Build and push images with:
+For a Docker-only GHCR Jenkins run, configure the Pipeline job's **Script Path**
+as `Jenkinsfile.docker` and assign the `docker-linux` label to a Linux agent
+that has Git, Python 3, Docker CLI, and access to a running Docker daemon.
+Ensure the Git, Pipeline, and Credentials Binding plugins are available. Add a
+Jenkins **Username with password** credential with ID `ghcr-push` (GitHub
+username and a classic PAT with `read:packages` and `write:packages`), then run
+the job with `IMAGE_PREFIX` set to the registry/repository prefix, for example
+`ghcr.io/<owner>/idea-validator`. The pipeline tests and evaluates the project,
+builds the service images, logs in to GHCR through the Jenkins credential, and
+pushes the images; it does not deploy to Kubernetes. Never put the PAT in the
+Jenkinsfile or job parameters.
+
+For a manual build and push, set `IMAGE_PREFIX` to the registry/repository
+prefix that the deployment can pull from, for example
+`ghcr.io/<owner>/idea-validator`. Authenticate Docker to the registry before
+running:
 
 ```powershell
 sh scripts/build_images.sh <tag>
