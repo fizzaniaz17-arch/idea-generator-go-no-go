@@ -155,22 +155,12 @@ def test_tuned_config_comparison_reports_before_after_deltas(tmp_path):
     assert report["deltas"]["verdict_changes"][0]["tuned_predicted"] == "GO"
 
 
-def test_draft_calibration_dataset_is_valid_with_partial_human_review_and_covers_all_classes():
+def test_draft_calibration_dataset_is_fully_human_reviewed_and_covers_all_classes():
     rows = load_calibration_rows(DRAFT_DATASET_PATH)
 
     assert len(rows) == 24
-    held_ids = {"cal-04", "cal-15"}
-    approved_rows = [row for row in rows if row["scenario_id"] not in held_ids]
-    held_rows = [row for row in rows if row["scenario_id"] in held_ids]
-    assert len(approved_rows) == 22
-    assert all(row["human_reviewed"] is True for row in approved_rows)
-    assert all(row["label_status"] == "reviewed" for row in approved_rows)
-    assert len(held_rows) == 2
-    assert all(row["human_reviewed"] is False for row in held_rows)
-    assert all(
-        row["label_status"] == "ai_draft_pending_team_review"
-        for row in held_rows
-    )
+    assert all(row["human_reviewed"] is True for row in rows)
+    assert all(row["label_status"] == "reviewed" for row in rows)
     assert {row["expected_verdict"] for row in rows} == set(VERDICT_CLASSES)
     assert {row["profile_goal"] for row in rows} == {
         "startup",
@@ -178,10 +168,16 @@ def test_draft_calibration_dataset_is_valid_with_partial_human_review_and_covers
         "course_project",
     }
 
-    report = run_verdict_evaluation(DRAFT_DATASET_PATH, DEFAULT_BASELINE_CONFIG, official=False)
-    assert report["mode"] == "draft"
+    report = run_verdict_evaluation(DRAFT_DATASET_PATH, DEFAULT_BASELINE_CONFIG, official=True)
+    assert report["mode"] == "official"
     assert report["total_rows"] == 24
-    assert report["human_reviewed_count"] == 22
+    assert report["human_reviewed_count"] == 24
     assert report["baseline"]["accuracy"] == 1.0
+    predictions = {
+        prediction["scenario_id"]: prediction["predicted"]
+        for prediction in report["baseline"]["predictions"]
+    }
+    assert predictions["cal-04"] == "GO"
+    assert predictions["cal-15"] == "NO-GO"
     for verdict_label in VERDICT_CLASSES:
         assert report["baseline"]["per_class"][verdict_label]["support"] == 6
