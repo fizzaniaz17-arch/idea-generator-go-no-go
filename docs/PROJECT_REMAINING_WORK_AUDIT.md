@@ -18,9 +18,10 @@ the whole system on Kubernetes at the demo.
 
 The highest-impact remaining gaps are:
 
-1. No current, project-specific Kubernetes deployment evidence. The active
-   cluster context differs from this repository's workload layout; the
-   Metrics API is unavailable and the gateway HPA reports unknown CPU.
+1. No verified Kubernetes demo for this repository revision. The active
+   cluster is reachable and its currently deployed workloads are ready, but
+   their layout differs from this repository; the Metrics API is unavailable
+   and the gateway HPA reports unknown CPU.
 2. The official QLoRA training and evaluation are documented, but the adapter
    and run artifacts are absent from this checkout. The model-backed app path,
    required hosted-model fallback, and hosted-model comparison are not
@@ -42,12 +43,33 @@ The highest-impact remaining gaps are:
 | Question | Assessment |
 |---|---|
 | Is the project functionally complete? | **No.** The gateway's heuristic-mode user flow works, but required modules and behaviors remain partial. |
-| Is it technically verified? | **Partially.** Local Python/UI/lint/Compose checks pass; current Kubernetes, QLoRA-backed operation, Jenkins, and several rubric demos are unverified. |
+| Is it technically verified? | **Partially.** Local Python/UI/lint/Compose checks and read-only rollout status checks pass; the intended Kubernetes release, QLoRA-backed operation, Jenkins, and several rubric demos are unverified. |
 | Is the evaluation complete? | **Partially.** The frozen source-derived retrieval evaluation is complete. Verdict calibration and the required hosted-model comparison are not. |
-| Is the documentation complete? | **No.** A Markdown report draft and evidence notes exist, but the required final PDF and current, consistent handoff materials do not. |
+| Is the documentation complete? | **No.** The handoff guide is published and clean-clone checked, but the required final PDF, complete screenshot set, and signed contribution table are still missing. |
 | Is it ready for submission? | **No.** Kubernetes demo evidence, model integration/comparison, verdict calibration, final screenshots/report, and team sign-offs remain. |
 
 ## Post-audit implementation update — 2026-12-09
+
+### Read-only Kubernetes observation — 2026-12-09
+
+The configured context `idea-lab-p7` responded to read-only checks, and its
+node was Ready. In namespace `idea-validator`, all 15 currently deployed
+application Deployments reported 1/1 available and each `kubectl rollout
+status` check succeeded. This is not evidence that the checked workloads match
+the current repository revision: the cluster contains `profiles`, `scouts`,
+`trends`, `ui`, `validation`, and `model`, while the repository deployment
+script expects `scorer` and `niche`; the NetworkPolicy names also differ.
+NetworkPolicy objects are present, but allowed/denied traffic was not probed.
+
+The Metrics API is not registered, no metrics-server pods were found, both
+`kubectl top` commands failed, and the gateway HPA is `ScalingActive=False`
+with CPU `<unknown>/70%`. Thus no autoscaling result is available. Several
+older pods are in `Error`; a Redis readiness-probe timeout was also recorded
+recently even though its Deployment is currently available. No cluster
+resources were changed. No target-cluster smoke, policy traffic probe,
+mutating rollout/rollback, or scale-out test was performed because the active
+context is not confirmed as the intended target and its workload layout
+differs from this repository.
 
 The six original v3 rubric files and their existing training/evaluation
 evidence were preserved. New v4 files now contain anchors and fictional
@@ -104,7 +126,7 @@ Status terms used below:
 | Snapshot and retrieval implementation | `eval/cards.snapshot.json` contains **1,500** cards: **1,302 Product Hunt, 100 GitHub, 98 Hacker News**. Collector, card validation, filtering, hybrid ranking, and tests exist. | The KB uses a deterministic 256-dimensional token-hash vector and token-coverage rerank, not a learned semantic embedding or persistent vector index; the snapshot is also highly imbalanced toward Product Hunt. A fresh balanced live collection is not verified. |
 | Scorer training data and experiment | `eval/scorer-labelled-set.jsonl` contains 384 synthetic records for 64 ideas (306 train / 78 held-out); the 78 held-out labels are documented as human-checked. `docs/submission-evidence-2026-12-06.md` records an official QLoRA run and base-vs-fine-tuned metrics, including its limitations. | The dataset is synthetic. The official adapter and `jobs/finetune/runs/` artifacts are absent from this checkout, so the recorded run cannot currently be loaded/replayed here. The report provides aggregate/per-dimension deltas but no explicit worked example where fine-tuning did not help. |
 | Frozen source-derived retrieval evaluation | The authoritative nested CSV has 19 approved queries and 95 candidate rows, all labels and required annotation fields filled, no q/rank or within-query candidate duplicates, and no q020. The preserved score says strict validation passed; P@5 = **0.3895**, nDCG@5 = **0.8951**, and q007 has no relevant top-five candidate. Raw score JSON and error analysis are present. | This is retrieval-only evidence. It does not establish exhaustive recall, overall product quality, or go/no-go accuracy. |
-| Existing quality checks | Current worktree: **292 Python tests passed**, repository-wide Ruff passed, **9 UI tests passed**, and Compose configuration validation passed. | These local checks do not cover the current uncommitted tree in GitHub CI. |
+| Existing quality checks | A fresh clone of `handoff/hamza-laptop-demo` at `687dbfe` passed **292 Python tests**, Ruff, **9 UI tests**, Compose configuration validation, and heuristic-mode Compose acceptance. The final remote tip `9504992` was separately cloned and passed the Python, Ruff, UI, and Compose-config checks; its only changes over `687dbfe` are documentation. | The current handoff branch has no corresponding current CI/Jenkins run. The three untracked root-level retrieval packet files in the original worktree were intentionally not included; the nested `source_derived` evaluation remains authoritative. |
 | Historical delivery evidence | The repository records earlier successful readiness, NetworkPolicy, rollback, and AgenticOps persistence checks. GitHub Actions run [#95](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/actions/runs/47683953590) succeeded; run [#62](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/actions/runs/47536631570) failed. | Historical cluster runs are explicitly not current-target evidence. Neither GitHub run covers this local branch/worktree. |
 | Decision and AI-use records | More than three decision-record files and an AI-usage log exist. | Team contribution and review sign-offs remain pending. |
 
@@ -161,7 +183,7 @@ the frozen CSV and score unchanged.
 | M10 model serving | Optional QLoRA loader and tests are in the local worktree; scorer Docker image has been verified in heuristic mode. | `models/` and `jobs/finetune/runs/` contain no adapter/run artifacts. No model-backed Discover/Validate or live citation/fallback behavior is verified. Current failure fallback is not the required hosted-model fallback; no hosted-model comparison was run, and the submission evidence does not explain an explicit case where fine-tuning did not help. |
 | M11 tuning | Gates, score weights, thresholds, sensitivity/what-if logic and tests exist. | `eval/labelled-set.jsonl` has one GO row only. There is no adequate human verdict set, tuning study, or before/after confusion matrix. The 384 scorer examples are not verdict labels and must not be substituted. |
 | M13 operations | Trace/budget/replay/metrics/drift code and tests exist; one historical persistence test is recorded. | No current full-run trace/replay, live metrics scrape/dashboard, current drift report, or Kubernetes evaluation Job is evidenced. |
-| M14 platform | Dockerfiles, Compose, Kubernetes manifests, HPA and NetworkPolicy definitions exist. | Current cluster context `idea-lab-p7` has a workload layout different from these manifests. `kubectl top` reports Metrics API unavailable; gateway HPA CPU is `<unknown>/70%`. No current rollout, rollback, NetworkPolicy probe, scale-out, or target-cluster smoke was performed. No cluster changes were made. |
+| M14 platform | Dockerfiles, Compose, Kubernetes manifests, HPA and NetworkPolicy definitions exist. The active context's 15 Deployments currently report 1/1 available, and read-only rollout-status checks succeeded. | Context `idea-lab-p7` has a different workload layout from this repository; policy objects exist but traffic behavior is untested. Metrics API is absent and gateway HPA CPU is `<unknown>/70%`. No target smoke, mutating rollout/rollback, or scale-out was performed. No cluster changes were made. |
 | GitHub/Jenkins | A PR-check workflow and Jenkinsfile exist; historical GitHub Actions runs exist. | No open PR was found. The latest Actions run is from Dec 6, not this local branch. No live Jenkins run evidence was found. Branch-protection settings are not verifiable from the checkout. |
 | Final demo/report | Two UI PNGs and a Markdown submission draft exist. | No final ≤10-page PDF or complete set of rubric screenshots/captions is present in `docs/`. Contribution signatures are pending. |
 
@@ -240,10 +262,12 @@ multiple modules, an external environment, or human/team review.
 1. **Do not present heuristic Compose success as QLoRA success.** It proves a
    deterministic local workflow with `heuristic-scorer@v1`, not model quality,
    adapter citations, or hosted fallback.
-2. **Do not present historical Kubernetes results as current.** The current
-   active context is not confirmed as the project target; no rollout or policy
-   test was run there. Metrics API failure explains the HPA's unknown CPU, not
-   successful autoscaling.
+2. **Do not present the current cluster inventory as a verified release
+   deployment.** Read-only Deployment readiness/rollout-status checks passed
+   on `idea-lab-p7`, but its workload layout differs from this repository and
+   its target ownership is unconfirmed. No mutating rollout/rollback or
+   NetworkPolicy traffic test was run. The missing Metrics API explains the
+   HPA's unknown CPU; it does not demonstrate autoscaling.
 3. **Do not use the wrong retrieval CSV.** The authoritative file is the
    nested `source_derived` one. The root 100-row packet has blank labels and
    q020; the separate real-corpus pilot is AI-assisted and not the final
@@ -389,9 +413,12 @@ present in this checkout.
 
 ### Kubernetes acceptance — intended staging context only
 
-Do not apply manifests or run rollout/rollback commands against
-`idea-lab-p7` unless its ownership and target scope are explicitly confirmed.
-Run from the documented Git Bash/WSL/Linux environment after target approval:
+Read-only status checks on `idea-lab-p7` passed for its existing workloads,
+but that context's layout differs from the repository and it is not confirmed
+as the intended target. Do not apply manifests or run mutating
+rollout/rollback commands there unless its ownership and target scope are
+explicitly confirmed. Run from the documented Git Bash/WSL/Linux environment
+after target approval:
 
 ```bash
 kubectl config current-context
