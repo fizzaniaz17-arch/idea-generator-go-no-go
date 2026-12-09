@@ -1,0 +1,458 @@
+{
+  "mode": "draft",
+  "input_path": "eval\\verdict-calibration-draft.jsonl",
+  "baseline_config_path": "D:\\SCD\\SCD Project\\idea-generator-final-report\\config\\verdict.yaml",
+  "tuned_config_path": null,
+  "total_rows": 24,
+  "human_reviewed_count": 22,
+  "baseline": {
+    "labels": [
+      "GO",
+      "PIVOT",
+      "NO-GO",
+      "INSUFFICIENT_EVIDENCE"
+    ],
+    "total": 24,
+    "correct": 24,
+    "accuracy": 1.0,
+    "macro_f1": 1.0,
+    "per_class": {
+      "GO": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 6
+      },
+      "PIVOT": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 6
+      },
+      "NO-GO": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 6
+      },
+      "INSUFFICIENT_EVIDENCE": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "support": 6
+      }
+    },
+    "confusion_matrix": {
+      "GO": {
+        "GO": 6,
+        "PIVOT": 0,
+        "NO-GO": 0,
+        "INSUFFICIENT_EVIDENCE": 0
+      },
+      "PIVOT": {
+        "GO": 0,
+        "PIVOT": 6,
+        "NO-GO": 0,
+        "INSUFFICIENT_EVIDENCE": 0
+      },
+      "NO-GO": {
+        "GO": 0,
+        "PIVOT": 0,
+        "NO-GO": 6,
+        "INSUFFICIENT_EVIDENCE": 0
+      },
+      "INSUFFICIENT_EVIDENCE": {
+        "GO": 0,
+        "PIVOT": 0,
+        "NO-GO": 0,
+        "INSUFFICIENT_EVIDENCE": 6
+      }
+    },
+    "predictions": [
+      {
+        "scenario_id": "cal-01",
+        "idea_id": "idea-cal-01",
+        "profile_goal": "startup",
+        "expected": "GO",
+        "predicted": "GO",
+        "correct": true,
+        "score": 81.5,
+        "confidence": 0.883,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-02",
+        "idea_id": "idea-cal-02",
+        "profile_goal": "portfolio",
+        "expected": "GO",
+        "predicted": "GO",
+        "correct": true,
+        "score": 70.5,
+        "confidence": 0.872,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-03",
+        "idea_id": "idea-cal-03",
+        "profile_goal": "course_project",
+        "expected": "GO",
+        "predicted": "GO",
+        "correct": true,
+        "score": 70.0,
+        "confidence": 0.777,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-04",
+        "idea_id": "idea-cal-04",
+        "profile_goal": "startup",
+        "expected": "GO",
+        "predicted": "GO",
+        "correct": true,
+        "score": 73.0,
+        "confidence": 0.854,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-05",
+        "idea_id": "idea-cal-05",
+        "profile_goal": "portfolio",
+        "expected": "GO",
+        "predicted": "GO",
+        "correct": true,
+        "score": 76.0,
+        "confidence": 0.806,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-06",
+        "idea_id": "idea-cal-06",
+        "profile_goal": "course_project",
+        "expected": "GO",
+        "predicted": "GO",
+        "correct": true,
+        "score": 80.0,
+        "confidence": 0.74,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-07",
+        "idea_id": "idea-cal-07",
+        "profile_goal": "startup",
+        "expected": "PIVOT",
+        "predicted": "PIVOT",
+        "correct": true,
+        "score": 68.5,
+        "confidence": 0.794,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-08",
+        "idea_id": "idea-cal-08",
+        "profile_goal": "portfolio",
+        "expected": "PIVOT",
+        "predicted": "PIVOT",
+        "correct": true,
+        "score": 50.0,
+        "confidence": 0.688,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-09",
+        "idea_id": "idea-cal-09",
+        "profile_goal": "course_project",
+        "expected": "PIVOT",
+        "predicted": "PIVOT",
+        "correct": true,
+        "score": 79.5,
+        "confidence": 0.812,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-10",
+        "idea_id": "idea-cal-10",
+        "profile_goal": "startup",
+        "expected": "PIVOT",
+        "predicted": "PIVOT",
+        "correct": true,
+        "score": 57.7,
+        "confidence": 0.771,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-11",
+        "idea_id": "idea-cal-11",
+        "profile_goal": "portfolio",
+        "expected": "PIVOT",
+        "predicted": "PIVOT",
+        "correct": true,
+        "score": 77.8,
+        "confidence": 0.883,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-12",
+        "idea_id": "idea-cal-12",
+        "profile_goal": "course_project",
+        "expected": "PIVOT",
+        "predicted": "PIVOT",
+        "correct": true,
+        "score": 64.0,
+        "confidence": 0.722,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-13",
+        "idea_id": "idea-cal-13",
+        "profile_goal": "startup",
+        "expected": "NO-GO",
+        "predicted": "NO-GO",
+        "correct": true,
+        "score": 70.0,
+        "confidence": 0.889,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "fail",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-14",
+        "idea_id": "idea-cal-14",
+        "profile_goal": "portfolio",
+        "expected": "NO-GO",
+        "predicted": "NO-GO",
+        "correct": true,
+        "score": 72.0,
+        "confidence": 0.895,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "fail",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-15",
+        "idea_id": "idea-cal-15",
+        "profile_goal": "course_project",
+        "expected": "NO-GO",
+        "predicted": "NO-GO",
+        "correct": true,
+        "score": 75.0,
+        "confidence": 0.812,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "fail"
+        }
+      },
+      {
+        "scenario_id": "cal-16",
+        "idea_id": "idea-cal-16",
+        "profile_goal": "startup",
+        "expected": "NO-GO",
+        "predicted": "NO-GO",
+        "correct": true,
+        "score": 47.0,
+        "confidence": 0.777,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-17",
+        "idea_id": "idea-cal-17",
+        "profile_goal": "portfolio",
+        "expected": "NO-GO",
+        "predicted": "NO-GO",
+        "correct": true,
+        "score": 33.0,
+        "confidence": 0.699,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-18",
+        "idea_id": "idea-cal-18",
+        "profile_goal": "course_project",
+        "expected": "NO-GO",
+        "predicted": "NO-GO",
+        "correct": true,
+        "score": 50.0,
+        "confidence": 0.734,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "fail",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-19",
+        "idea_id": "idea-cal-19",
+        "profile_goal": "startup",
+        "expected": "INSUFFICIENT_EVIDENCE",
+        "predicted": "INSUFFICIENT_EVIDENCE",
+        "correct": true,
+        "score": 75.5,
+        "confidence": 0.674,
+        "gates": {
+          "evidence": "fail",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-20",
+        "idea_id": "idea-cal-20",
+        "profile_goal": "portfolio",
+        "expected": "INSUFFICIENT_EVIDENCE",
+        "predicted": "INSUFFICIENT_EVIDENCE",
+        "correct": true,
+        "score": 79.0,
+        "confidence": 0.812,
+        "gates": {
+          "evidence": "fail",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-21",
+        "idea_id": "idea-cal-21",
+        "profile_goal": "course_project",
+        "expected": "INSUFFICIENT_EVIDENCE",
+        "predicted": "INSUFFICIENT_EVIDENCE",
+        "correct": true,
+        "score": 67.0,
+        "confidence": 0.724,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "unknown",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-22",
+        "idea_id": "idea-cal-22",
+        "profile_goal": "startup",
+        "expected": "INSUFFICIENT_EVIDENCE",
+        "predicted": "INSUFFICIENT_EVIDENCE",
+        "correct": true,
+        "score": 74.0,
+        "confidence": 0.79,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "unknown",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-23",
+        "idea_id": "idea-cal-23",
+        "profile_goal": "portfolio",
+        "expected": "INSUFFICIENT_EVIDENCE",
+        "predicted": "INSUFFICIENT_EVIDENCE",
+        "correct": true,
+        "score": 74.5,
+        "confidence": 0.355,
+        "gates": {
+          "evidence": "pass",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      },
+      {
+        "scenario_id": "cal-24",
+        "idea_id": "idea-cal-24",
+        "profile_goal": "course_project",
+        "expected": "INSUFFICIENT_EVIDENCE",
+        "predicted": "INSUFFICIENT_EVIDENCE",
+        "correct": true,
+        "score": 61.5,
+        "confidence": 0.251,
+        "gates": {
+          "evidence": "fail",
+          "feasibility": "pass",
+          "risk": "pass",
+          "duplicate": "pass"
+        }
+      }
+    ]
+  }
+}

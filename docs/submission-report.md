@@ -1,8 +1,8 @@
 # Idea Generator with Go / No-Go
 
-**Submission report draft — 2026-12-09 (updated after GPU QLoRA, K8s & module completion)**<br>
-**Status: PR #68 merged into `main`; team approvals recorded, final PDF and Jenkins evidence pending.**
-Official RTX 5060 QLoRA training/3-way evaluation, live QLoRA-backed Compose smoke, 6 UI screenshots, and isolated Minikube (`friend-k8s`) verification are complete on merged commit `3da4043`. Fizza Fatima and Hamza Ahmad confirmed their contributions and joint final-review approval on 2026-12-05. Human approval of two held duplicate-gate scenarios, live Jenkins evidence, and the final PDF remain pending.
+**Submission report — 2026-12-09 (unsigned submission package draft)**<br>
+**Status: implementation, team approvals, GitHub checks, Docker checks, QLoRA evidence, and local Compose evidence are complete; two duplicate-gate scenario approvals and live Jenkins evidence remain pending.**
+Official RTX 5060 QLoRA training/3-way evaluation, live QLoRA-backed Compose smoke, 6 UI screenshots, isolated Minikube (`friend-k8s`) verification, and team contribution approvals are documented. Fizza Fatima and Hamza Ahmad confirmed their contributions and joint final-review approval on 2026-12-05. The implementation verdict rules confirm cal-04 as GO and cal-15 as NO-GO, but both remain held because explicit human approval was not supplied.
 
 ## 1. Project overview
 
@@ -70,17 +70,13 @@ Local checks run on 2026-12-09 (branch `feat/complete-gpu-qlora-and-gaps`):
 
 - Python: **328 tests passed** (including M3 orchestrator state machine/retries/budget/replay, M7 monthly niche trends, M8 operative Skeptic, M10 retry + hosted fallback, M11 verdict calibration guard, and K8s manifest tests); Ruff passed; 9 UI tests passed.
 - Retrieval gates: `validate_review` passed (19 queries / 95 labels); `eval.retrieval.evaluate` passed (`Recall@5=1.0`, `MRR@5=1.0` on the 20-query fixture).
-- Docker & Compose: all 10 service images built (`idea-validator/<service>:v1.0.0`), Compose configuration validation passed, and `scripts/smoke_compose.py` passed end-to-end against the live RTX 5060 QLoRA scorer (`UPSTREAM_TIMEOUT_SECONDS=45`).
+- Docker & Compose: all 10 service images built (`idea-validator/<service>:v1.0.0`) and Compose configuration validation passed. A final heuristic-mode rerun saved a profile, returned five Discover ideas, produced deterministic six-score Validate output with `INSUFFICIENT_EVIDENCE`, and retrieved the run trace.
 - UI Screenshots: 6 end-to-end screenshots captured via Playwright in [`docs/screenshots/`](./screenshots/).
 - Kubernetes (`friend-k8s` Minikube + Calico CNI + `metrics-server`, documented in [`k8s-verification-evidence-2026-12-09.md`](./k8s-verification-evidence-2026-12-09.md)): 10/10 pod readiness probes passed, Calico NetworkPolicy denied `gateway` egress and allowed `tools` egress to `api.github.com:443`, `retrieval-verdict-eval` Job completed (`1/1`), `ingestion-schedule` CronJob created, live `kubectl top` + HPA CPU targets observed (`gateway 3%/70%`, `scorer 2%/70%`, `verdict 2%/70%`), and controlled `gateway` rollout + `kubectl rollout undo` restored `v1.0.0`.
 
-GitHub Actions has both successful and failed historical PR checks. The
-successful latest run for PR #67 is
-[run 95](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/actions/runs/47683953590).
-A failed platform PR check is
-[run 62](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/actions/runs/47536631570).
-The latest recorded CI run predates the published handoff branch. The handoff
-branch has local test evidence but no new GitHub Actions run recorded yet.
+PR #68, PR #69, and PR #70 are merged. PR #69 and PR #70 passed the
+`test`, 10 Docker image builds, and SonarCloud checks. PR #70 merge commit
+is `fac19e8651f759c32b48a488b80c2acf463be2e6`.
 
 ## 6. Deployment and operational evidence
 
@@ -115,6 +111,6 @@ the approved report with the final submission package.
 
 ## 8. Required completion before final submission
 
-1. Team members review and approve `eval/verdict-calibration-draft.jsonl` (marking `human_reviewed: true` after verifying labels) and run `python -m jobs.evaluation.evaluate_verdict --official`.
-2. Decide whether the frozen 19-query source-derived retrieval set needs a 20th approved query in a separate versioned run (do not alter `eval/retrieval/source_derived/`).
-3. Open/review PR on GitHub so `pr-checks.yml` runs on the updated branch, capture live Jenkins run, sign `docs/contributions.md`, and export the final ≤10-page PDF report.
+1. Explicitly review cal-04 and cal-15, then record or preserve HOLD in `eval/verdict-calibration-draft.jsonl`. Only after approval should 24/24 rows become eligible for `python -m jobs.evaluation.evaluate_verdict --official`.
+2. Record a live Jenkins run and preserve its console log or screenshot. The repository Jenkinsfile is present, but no Jenkins server URL, credentials, or run evidence is available locally.
+3. Finalize signatures and export the signed ≤10-page PDF. The team approval record is complete; a cryptographic signature is not represented by this repository table.
