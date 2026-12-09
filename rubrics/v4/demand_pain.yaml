@@ -1,0 +1,35 @@
+dimension: demand_pain
+version: 4
+scale: 0-5
+anchors:
+  0: "No evidence supports a customer problem."
+  1: "One weak, stale, or second-hand mention suggests a possible problem."
+  2: "One recent, credible signal supports the problem, but recurrence is unverified."
+  3: "At least two independent signals support the problem, with no clear growth."
+  4: "The problem recurs across independent sources or segments, with some evidence of increasing demand."
+  5: "Five or more independent sources across at least two platforms show the same recurring problem and recent growth."
+worked_examples:
+  0:
+    idea: "A planner for a problem that the supplied research does not describe."
+    evidence: "None."
+    rationale: "No supplied evidence supports customer pain."
+  1:
+    idea: "A planner for students who may lose track of deadlines."
+    evidence: "One old, second-hand anecdote mentions missed deadlines."
+    rationale: "A single weak, stale signal is insufficient to establish recurring pain."
+  2:
+    idea: "A planner for students who may lose track of deadlines."
+    evidence: "One recent first-hand report describes missed deadlines."
+    rationale: "A credible current signal exists, but recurrence is not established."
+  3:
+    idea: "A planner for students who may lose track of deadlines."
+    evidence: "Two independent reports describe missed deadlines; neither indicates a trend."
+    rationale: "Multiple independent signals support the problem without growth evidence."
+  4:
+    idea: "A planner for students who may lose track of deadlines."
+    evidence: "Several independent reports across two student groups describe repeated missed deadlines."
+    rationale: "The pain recurs across sources and segments, though recent growth is unclear."
+  5:
+    idea: "A planner for students who may lose track of deadlines."
+    evidence: "Five independent reports across two platforms describe recurring missed deadlines, with more recent reports."
+    rationale: "The evidence meets the source-diversity, recurrence, and recent-growth anchor."

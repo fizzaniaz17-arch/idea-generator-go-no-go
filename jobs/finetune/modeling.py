@@ -12,7 +12,7 @@ DIMENSIONS = (
     "risk",
     "learning",
 )
-_RUBRIC_CACHE: dict[str, dict[str, Any]] = {}
+_RUBRIC_CACHE: dict[tuple[str, int], dict[str, Any]] = {}
 _IDEA_FIELDS = {
     "competition": (
         "direct_competitor_count",
@@ -83,27 +83,63 @@ def resolve_workspace_path(
     return resolved
 
 
-def load_rubric(dimension: str) -> dict[str, Any]:
+def load_rubric(dimension: str, version: int = 3) -> dict[str, Any]:
     if dimension not in DIMENSIONS:
         raise ValueError(f"Unknown scoring dimension: {dimension}")
-    if dimension not in _RUBRIC_CACHE:
+    if version not in {3, 4}:
+        raise ValueError(f"Unsupported rubric version: {version}")
+    cache_key = (dimension, version)
+    if cache_key not in _RUBRIC_CACHE:
         import yaml
 
-        rubric_path = PROJECT_ROOT / "rubrics" / f"{dimension}.yaml"
+        rubric_path = (
+            PROJECT_ROOT / "rubrics" / f"{dimension}.yaml"
+            if version == 3
+            else PROJECT_ROOT / "rubrics" / f"v{version}" / f"{dimension}.yaml"
+        )
         rubric = yaml.safe_load(rubric_path.read_text(encoding="utf-8"))
         if (
             rubric.get("dimension") != dimension
-            or rubric.get("version") != 3
+            or rubric.get("version") != version
             or rubric.get("scale") != "0-5"
         ):
-            raise ValueError(f"{rubric_path} is not the expected v3 rubric")
-        _RUBRIC_CACHE[dimension] = rubric
-    return _RUBRIC_CACHE[dimension]
+            raise ValueError(f"{rubric_path} is not the expected v{version} rubric")
+        if version == 4:
+            expected_scores = set(range(6))
+            anchors = rubric.get("anchors")
+            examples = rubric.get("worked_examples")
+            if (
+                not isinstance(anchors, dict)
+                or set(anchors) != expected_scores
+                or not all(isinstance(value, str) and value.strip() for value in anchors.values())
+                or not isinstance(examples, dict)
+                or set(examples) != expected_scores
+            ):
+                raise ValueError(f"{rubric_path} must define anchors and examples for scores 0-5")
+            for score, example in examples.items():
+                if not isinstance(example, dict) or not all(
+                    isinstance(example.get(field), str) and example[field].strip()
+                    for field in ("idea", "evidence", "rationale")
+                ):
+                    raise ValueError(
+                        f"{rubric_path} needs a complete worked example for score {score}"
+                    )
+        _RUBRIC_CACHE[cache_key] = rubric
+    return _RUBRIC_CACHE[cache_key]
 
 
 def make_prompt(example: dict[str, Any]) -> str:
     dimension = example["dimension"]
-    rubric = load_rubric(dimension)
+    rubric_version_value = example.get("rubric_version", f"{dimension}@v3")
+    prefix = f"{dimension}@v"
+    if (
+        not isinstance(rubric_version_value, str)
+        or not rubric_version_value.startswith(prefix)
+        or not rubric_version_value.removeprefix(prefix).isdigit()
+    ):
+        raise ValueError("rubric_version must use the form '<dimension>@v<number>'")
+    rubric_version = int(rubric_version_value.removeprefix(prefix))
+    rubric = load_rubric(dimension, rubric_version)
     idea = example["idea"]
     profile = example.get("profile", {})
     idea_fields = (
@@ -127,11 +163,23 @@ def make_prompt(example: dict[str, Any]) -> str:
     }
     anchors = json.dumps(rubric["anchors"], ensure_ascii=False, separators=(",", ":"))
     payload = json.dumps(context, ensure_ascii=False, separators=(",", ":"))
+    worked_examples = (
+        "Worked examples (fictional illustrations, not market evidence): "
+        + json.dumps(
+            rubric["worked_examples"],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        + "\n"
+        if rubric_version >= 4
+        else ""
+    )
     return (
-        f"{dimension} v3. Score from facts only; do not infer missing data. "
+        f"{dimension} v{rubric_version}. Score from facts only; do not infer missing data. "
         "No real-world claims. Return JSON with score, reason, and evidence_ids "
         "from listed IDs; expand any shared prefix exactly.\n"
         f"Score anchors: {anchors}\n"
+        f"{worked_examples}"
         f"Input: {payload}\nJSON:"
     )
 

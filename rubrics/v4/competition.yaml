@@ -1,0 +1,35 @@
+dimension: competition
+version: 4
+scale: 0-5
+anchors:
+  0: "The scoped market is saturated and no underserved segment or credible gap is supported."
+  1: "Many direct competitors are active and no clear gap is supported."
+  2: "Several direct competitors exist, with only weak or unverified differentiation."
+  3: "Direct competitors exist, but evidence supports a meaningful underserved segment."
+  4: "Few direct competitors serve the named segment, and a credible gap is documented."
+  5: "A scoped search finds no direct competitor for a validated underserved segment; absence is limited to the search scope."
+worked_examples:
+  0:
+    idea: "A general project board for a crowded market."
+    evidence: "Fictional scoped review finds many close substitutes and no supported niche."
+    rationale: "The market is crowded and the evidence identifies no gap."
+  1:
+    idea: "A general project board for a crowded market."
+    evidence: "Fictional review lists many active direct competitors."
+    rationale: "Many direct competitors are present and no segment-level gap is shown."
+  2:
+    idea: "A project board for small student teams."
+    evidence: "Fictional review finds several products; the claimed niche has not been checked."
+    rationale: "Competition is meaningful and differentiation remains unverified."
+  3:
+    idea: "An offline project board for small student teams."
+    evidence: "Fictional review finds competitors, while student interviews identify offline access as underserved."
+    rationale: "Competition exists, but evidence supports a defined underserved segment."
+  4:
+    idea: "An offline project board for small student teams."
+    evidence: "Fictional scoped review finds two adjacent tools and documents a gap in offline team handoffs."
+    rationale: "Few close competitors serve the named segment and a gap is supported."
+  5:
+    idea: "A project board for a narrowly defined student workflow."
+    evidence: "Fictional scoped review finds no direct match; interviews confirm the segment's unmet need."
+    rationale: "The gap is validated within a stated search scope, not asserted universally."

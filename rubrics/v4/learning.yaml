@@ -1,0 +1,35 @@
+dimension: learning
+version: 4
+scale: 0-5
+anchors:
+  0: "The project provides no meaningful practice in the student's stated learning priorities."
+  1: "Only a minor or incidental connection to a stated priority is described."
+  2: "One stated priority is touched, but the project offers limited practice or feedback."
+  3: "At least one stated priority receives practical use in a reviewable deliverable."
+  4: "Several stated priorities are practiced in a deliverable with a feedback opportunity."
+  5: "Multiple high-priority skills are practiced deeply and assessed through a completed artifact and feedback."
+worked_examples:
+  0:
+    idea: "A project unrelated to the student's stated goals."
+    evidence: "Fictional profile lists API design and testing; the project uses neither."
+    rationale: "No stated learning priority is practiced."
+  1:
+    idea: "A project with a small incidental script."
+    evidence: "Fictional profile prioritizes API design and testing; only a brief script is planned."
+    rationale: "The connection is minor and offers little practice."
+  2:
+    idea: "A project that uses an API once."
+    evidence: "Fictional profile prioritizes API design and testing; no review or repeated practice is planned."
+    rationale: "One priority is touched, but practice and feedback are limited."
+  3:
+    idea: "A project that builds and tests a small API."
+    evidence: "Fictional plan includes an API deliverable and a test suite tied to one stated priority."
+    rationale: "A stated priority receives practical use in a reviewable artifact."
+  4:
+    idea: "A project with an API, automated tests, and peer review."
+    evidence: "Fictional profile prioritizes API design and testing; the plan includes both and a review session."
+    rationale: "Several priorities are practiced with a feedback opportunity."
+  5:
+    idea: "A project delivering a tested API and documented deployment."
+    evidence: "Fictional profile prioritizes API design, testing, and deployment; a completed artifact is assessed by a mentor."
+    rationale: "Multiple priorities receive deep practice and external feedback."

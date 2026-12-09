@@ -1,9 +1,14 @@
+import asyncio
 import logging
+import os
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
+
+from services.scorer.src.model_backend import QLoRAScorer, load_configured_scorer
 
 Dimension = Literal[
     "demand_pain",
@@ -28,12 +33,14 @@ logger = logging.getLogger(__name__)
 
 class RubricInput(BaseModel):
     dimension: Dimension = "demand_pain"
-    version: int = Field(default=RUBRIC_VERSION, ge=1, le=10)
+    version: Literal[3, 4] = RUBRIC_VERSION
     scale: str = "0-5"
     anchors: dict[int, str] = Field(default_factory=dict)
 
 
 class IdeaFeatures(BaseModel):
+    title: str | None = Field(default=None, max_length=300)
+    problem: str | None = Field(default=None, max_length=5_000)
     estimated_hours: float | None = Field(default=None, ge=0, le=1_000_000)
     direct_competitor_count: int | None = Field(default=None, ge=0, le=1_000_000)
     market_saturated: bool | None = None
@@ -52,12 +59,18 @@ class ScoringProfile(BaseModel):
     weeks_available: int | None = Field(default=None, ge=1, le=520)
     team_size: int | None = Field(default=None, ge=1, le=100)
     learning_priorities: list[str] | None = Field(default=None, max_length=50)
+    skills: list[str] | None = Field(default=None, max_length=50)
+    skill_levels: dict[str, Literal["beginner", "intermediate", "advanced"]] | None = (
+        None
+    )
+    available_technology: list[str] | None = Field(default=None, max_length=50)
 
 
 class EvidenceInput(BaseModel):
     evidence_id: str = Field(min_length=1, max_length=300)
     card_id: str | None = Field(default=None, min_length=1, max_length=200)
     source: str = Field(default="unknown", min_length=1, max_length=100)
+    text: str | None = Field(default=None, max_length=3_000)
 
 
 class ScoringContext(BaseModel):
@@ -170,7 +183,20 @@ class ScoreBatch(BaseModel):
     failures: list[ScoringFailure] = Field(default_factory=list)
 
 
-app = FastAPI(title="Scoring Model")
+_model_runtime: QLoRAScorer | None = None
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    global _model_runtime
+    _model_runtime = await asyncio.to_thread(load_configured_scorer)
+    try:
+        yield
+    finally:
+        _model_runtime = None
+
+
+app = FastAPI(title="Scoring Model", lifespan=lifespan)
 
 
 def _score_demand_pain(
@@ -422,16 +448,29 @@ def score_dimension(
     rubric_version: int = RUBRIC_VERSION,
 ) -> ScoreResult:
     score_value, confidence, features, reason = SCORERS[dimension](payload)
+    model_name = MODEL_NAME
+    evidence_ids = list(dict.fromkeys(item.evidence_id for item in payload.evidence))
+    runtime = _model_runtime
+    if runtime is not None:
+        prediction = runtime.score(
+            payload,
+            dimension,
+            rubric_version=rubric_version,
+        )
+        score_value = prediction["score"]
+        reason = prediction["reason"]
+        evidence_ids = prediction["evidence_ids"]
+        model_name = runtime.model_name
     result_model = SCORE_MODELS[dimension]
     return result_model(
         dimension=dimension,
         score=score_value,
         confidence=confidence,
-        evidence_ids=list(dict.fromkeys(item.evidence_id for item in payload.evidence)),
+        evidence_ids=evidence_ids,
         features=features,
         reason=reason,
         rubric_version=f"{dimension}@v{rubric_version}",
-        model=MODEL_NAME,
+        model=model_name,
     )
 
 
@@ -515,6 +554,17 @@ def _fallback_score(dimension: Dimension, payload: ScoringContext) -> ScoreResul
 
 @app.post("/score", response_model=ScoreResult)
 def score(payload: ScoreInput) -> ScoreResult:
+    if payload.rubric.version != RUBRIC_VERSION:
+        if _model_runtime is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Rubric v4 requires an officially trained QLoRA adapter.",
+            )
+        if payload.rubric.version not in _model_runtime.rubric_versions:
+            raise HTTPException(
+                status_code=422,
+                detail="Configured QLoRA adapter does not support the requested rubric version.",
+            )
     return score_dimension(
         payload,
         payload.rubric.dimension,
@@ -524,6 +574,41 @@ def score(payload: ScoreInput) -> ScoreResult:
 
 @app.post("/score-all", response_model=ScoreBatch)
 def score_all(payload: ScoringContext) -> ScoreBatch:
+    if _model_runtime is not None:
+        rubric_version = (
+            RUBRIC_VERSION
+            if RUBRIC_VERSION in _model_runtime.rubric_versions
+            else max(_model_runtime.rubric_versions)
+        )
+        scores = []
+        failures = []
+        for dimension in DIMENSIONS:
+            try:
+                scores.append(
+                    score_dimension(
+                        payload,
+                        dimension,
+                        rubric_version=rubric_version,
+                    )
+                )
+            except (ArithmeticError, RuntimeError, TypeError, ValueError) as exc:
+                logger.error(
+                    "Fine-tuned scoring dimension %s failed with %s; "
+                    "returning a neutral fallback.",
+                    dimension,
+                    type(exc).__name__,
+                )
+                scores.append(_fallback_score(dimension, payload))
+                failures.append(
+                    ScoringFailure(dimension=dimension, error_type=type(exc).__name__)
+                )
+        return ScoreBatch(
+            scores=scores,
+            parallel=False,
+            model=_model_runtime.model_name,
+            failures=failures,
+        )
+
     with ThreadPoolExecutor(max_workers=len(DIMENSIONS)) as executor:
         futures = {
             dimension: executor.submit(score_dimension, payload, dimension)
@@ -554,4 +639,12 @@ def health() -> dict[str, str]:
 
 @app.get("/ready")
 def ready() -> dict[str, str]:
-    return {"status": "ready", "model": MODEL_NAME}
+    backend = os.getenv("SCORER_MODEL_BACKEND", "heuristic").casefold()
+    if backend == "qlora" and _model_runtime is None:
+        raise HTTPException(status_code=503, detail="Fine-tuned scorer is not loaded")
+    if backend not in {"heuristic", "qlora"}:
+        raise HTTPException(status_code=503, detail="Scorer backend configuration is invalid")
+    return {
+        "status": "ready",
+        "model": _model_runtime.model_name if _model_runtime is not None else MODEL_NAME,
+    }

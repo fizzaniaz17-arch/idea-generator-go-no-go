@@ -250,3 +250,18 @@ def test_score_endpoint_accepts_legacy_evidence_ids_without_card_metadata():
     assert response.json()["score"] == 1
     assert response.json()["evidence_ids"] == ["card_legacy#c0"]
     assert response.json()["features"]["independent_card_count"] == 1
+
+
+def test_score_endpoint_rejects_v4_without_a_matching_model():
+    with TestClient(scorer.app) as client:
+        response = client.post(
+            "/score",
+            json={
+                "rubric": {"dimension": "demand_pain", "version": 4},
+                "idea": {"problem": "A specific problem."},
+                "evidence": [],
+            },
+        )
+
+    assert response.status_code == 422
+    assert "officially trained QLoRA adapter" in response.json()["detail"]

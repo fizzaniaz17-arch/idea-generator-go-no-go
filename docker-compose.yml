@@ -38,6 +38,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       KB_URL: ${KB_URL:-http://kb:8000}
       SCORER_URL: ${SCORER_URL:-http://scorer:8000}
+      IDEATION_URL: ${IDEATION_URL:-http://ideation:8000}
       VERDICT_URL: ${VERDICT_URL:-http://verdict:8000}
     depends_on:
       postgres:
@@ -74,7 +75,14 @@ services:
     build:
       context: .
       dockerfile: services/scorer/Dockerfile
+      args:
+        INSTALL_MODEL_RUNTIME: ${SCORER_INSTALL_MODEL_RUNTIME:-false}
     ports: ["127.0.0.1:8012:8000"]
+    environment:
+      SCORER_MODEL_BACKEND: ${SCORER_MODEL_BACKEND:-heuristic}
+      SCORER_ADAPTER_PATH: ${SCORER_ADAPTER_PATH:-/models/adapter}
+      SCORER_MODEL_DEVICE: ${SCORER_MODEL_DEVICE:-auto}
+    volumes: ["./models:/models:ro"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready', timeout=2)"]
       interval: 10s

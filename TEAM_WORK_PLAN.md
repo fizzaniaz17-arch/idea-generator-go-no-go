@@ -2,12 +2,18 @@
 
 This plan divides implementation work across two students while keeping one person aware of the complete system.
 
-## Current status (2026-12-04)
+## Current status summary (2026-12-09)
 
-- Member 1 PRs [#32](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/32), [#43](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/43), [#46](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/46), [#47](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/47), and [#49](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/49) are merged to `main`.
-- Member 1 validation passes: Python tests (136 passed), UI tests (8 passed), Ruff, and `docker compose --env-file .env.example config`. The Docker Desktop Linux daemon is unavailable, so no services have been started together.
-- The Member 1 feature backlog below is implemented and tested. The UI displays trace progress and cost fields, but actual token/page/cost measurement remains a Member 2 dependency ([issue #27](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/27)).
-- Remaining joint/M2 dependencies: confirm the upstream evidence/service contracts ([issue #25](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/25)); package ideation for Compose; and complete live integration and submission evidence ([issues #26](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/26) and [#31](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/issues/31)). Member 2's retrieval, niche, ideation, and scorer PRs #34, #36, #38, and #40 remain open.
+- Member 2 PRs [#34](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/34), [#36](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/36), [#38](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/38), [#40](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/40), and [#56](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/56) are merged. Fine-tuning safeguards and QLoRA evaluation updates are also merged through [#64](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/64), [#66](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/66), and [#67](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/67).
+- Current local validation on 2026-12-09: 286 Python tests passed (one existing deprecation warning), Ruff passed, 9 UI tests passed, and the scorer Docker image built and imported in heuristic mode. A full isolated Compose smoke also passed: all 11 services became healthy, readiness endpoints returned 200, Discover returned five ideas, and repeated identical Validate requests returned the same scores and verdict using `heuristic-scorer@v1`. The post-fix platform-manifest suite passes (7 tests), and Compose configuration validation passes.
+- The 1,500-card snapshot, six rubric definitions, 384-example synthetic scorer dataset, official QLoRA training run, and 78-row held-out comparison are documented. The adapter-serving code has now been added locally, but the ignored adapter artifact is not present in this checkout; model inference through the app is not verified.
+- The frozen source-derived retrieval evaluation is complete: 19 approved queries, 95 human annotations, strict validation passed, macro P@5 0.3895, and macro nDCG@5 0.8951. `source-q007` has no relevant candidate in its retrieved top five. The raw scorer output and per-query diagnostic report are preserved under `eval/retrieval/source_derived/`. This evaluates the retrieval component, not real-user query quality or the overall go/no-go predictor. The older root-level 20-query/100-candidate packet remains a separate legacy file and is not authoritative.
+- GitHub Actions has historical passing and failing PR checks. Current project-specific Kubernetes verification remains blocked: active context `idea-lab-p7` has a workload layout that differs from this repository's manifests, and its Metrics API is unavailable (`kubectl top` fails; gateway HPA reports unknown CPU). No cluster resources were changed. Current NetworkPolicy behavior, rollout/rollback, live Jenkins runs, final screenshots, and signed team contribution/review are not complete. Historical Kubernetes results are recorded in `docs/validation-evidence.md` and should not be presented as current checks.
+- The report draft is `docs/submission-report.md`. Human review for the frozen retrieval set and local heuristic-mode Compose smoke are complete; the official adapter and current target-cluster verification remain outstanding. Obtain current platform/demo evidence and team sign-offs before removing the draft status.
+
+The detailed checklists below are the original execution plan; use this dated
+summary for current completion status and do not interpret an unchecked
+historical item as proof that no implementation exists.
 
 ## Ownership summary
 
@@ -102,7 +108,7 @@ This plan divides implementation work across two students while keeping one pers
 ### Milestone 4 — Platform
 
 - [ ] Add a Dockerfile for every deployable module.
-- [ ] Build and test Docker Compose locally.
+- [x] Build and test Docker Compose locally (isolated heuristic-mode smoke passed; this does not verify QLoRA).
 - [ ] Add Kubernetes deployments, Services, ConfigMaps, Secrets, and Jobs.
 - [ ] Add probes, requests, limits, and autoscaling.
 - [ ] Enforce default-deny egress and allow M5 internet access.

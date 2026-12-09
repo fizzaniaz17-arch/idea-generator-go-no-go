@@ -1,0 +1,35 @@
+dimension: risk
+version: 4
+scale: 0-5
+anchors:
+  0: "A legal, privacy, safety, or platform blocker is confirmed and has no acceptable mitigation."
+  1: "A serious risk is identified but remains unmitigated."
+  2: "Important risks are known; proposed mitigations are incomplete or untested."
+  3: "Identified risks have plausible, proportionate mitigations."
+  4: "Material mitigations have been tested and only limited residual risk remains."
+  5: "A documented review found no material unresolved risk; missing risk information is not treated as proof of safety."
+worked_examples:
+  0:
+    idea: "A product that stores private data without an approved access control."
+    evidence: "Fictional review confirms sensitive data exposure and no viable control."
+    rationale: "The confirmed privacy blocker has no acceptable mitigation."
+  1:
+    idea: "A service using personal data."
+    evidence: "Fictional review identifies exposure risk but supplies no mitigation."
+    rationale: "A serious unresolved risk remains."
+  2:
+    idea: "A campus resource directory."
+    evidence: "Fictional review proposes source checks, but ownership and update frequency are undecided."
+    rationale: "A mitigation is proposed but incomplete."
+  3:
+    idea: "A campus resource directory."
+    evidence: "Fictional plan assigns an owner and review cadence for official links."
+    rationale: "The identified freshness risk has a plausible mitigation."
+  4:
+    idea: "A campus resource directory."
+    evidence: "Fictional tests verify link checks, owner alerts, and a visible last-reviewed date."
+    rationale: "The main mitigation has been tested and residual risk is limited."
+  5:
+    idea: "A local-only static analysis tool."
+    evidence: "Fictional privacy, safety, and dependency review is documented; no material unresolved issue was found."
+    rationale: "A documented review supports low residual risk without treating missing data as safety evidence."

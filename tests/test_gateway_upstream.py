@@ -146,15 +146,25 @@ def test_score_idea_requests_all_dimensions_with_profile_and_verified_evidence(m
     )
 
     assert requests[0][0] == "http://scorer:8000/score-all"
-    assert requests[0][1]["idea"] == {"estimated_hours": 120}
+    assert requests[0][1]["idea"] == {
+        "title": "Ignored by the scorer API",
+        "estimated_hours": 120,
+        "problem": "",
+    }
     assert requests[0][1]["profile"] == {
         "hours_per_week": 12,
         "weeks_available": 10,
         "team_size": 2,
         "learning_priorities": ["portfolio APIs"],
+        "skills": ["python"],
     }
     assert requests[0][1]["evidence"] == [
-        {"evidence_id": "card-1#c0", "card_id": "card-1", "source": "github"}
+        {
+            "evidence_id": "card-1#c0",
+            "card_id": "card-1",
+            "source": "github",
+            "text": "Students need a reliable study planner.",
+        }
     ]
     assert {item["dimension"] for item in scores} == set(DIMENSIONS)
     assert all(item["model"] == "heuristic-scorer@v1" for item in scores)
@@ -258,8 +268,17 @@ def test_validate_uses_kb_and_scorer_services(monkeypatch):
     assert requests[0][1]["niches"] == ["education"]
     scoring_request = next(request[1] for request in requests if request[0].endswith("/score-all"))
     assert scoring_request["evidence"] == [
-        {"evidence_id": "card-1#c0", "card_id": "card-1", "source": "github"}
+        {
+            "evidence_id": "card-1#c0",
+            "card_id": "card-1",
+            "source": "github",
+            "text": "Students need a reliable study planner.",
+        }
     ]
+    assert scoring_request["idea"]["title"] == "Campus planner"
+    assert scoring_request["idea"]["problem"] == (
+        "A workflow for coordinating student project work."
+    )
     assert run["result"]["evidence"][0]["verified"] is True
     assert {item["model"] for item in run["result"]["scores"]} == {
         "heuristic-scorer@v1"
@@ -322,7 +341,12 @@ def test_discover_uses_ideation_and_scorer_services(monkeypatch):
             )
         if url.endswith("/score-all"):
             evidence_ids = [item["evidence_id"] for item in json["evidence"]]
-            return _response(_score_batch(evidence_ids))
+            result = _score_batch(evidence_ids)
+            result["parallel"] = False
+            result["model"] = "tinyllama-qlora@fe8a4ea1ffed"
+            for item in result["scores"]:
+                item["model"] = result["model"]
+            return _response(result)
         raise AssertionError(f"Unexpected upstream URL: {url}")
 
     monkeypatch.setattr(upstream.httpx, "post", post)
@@ -358,6 +382,10 @@ def test_discover_uses_ideation_and_scorer_services(monkeypatch):
     assert {item["source"] for item in requests[2][1]["evidence"]} == {
         "github",
         "hackernews",
+    }
+    assert {item["text"] for item in requests[2][1]["evidence"]} == {
+        "Students need a reliable study planner.",
+        "Students discuss their study workflow.",
     }
     ideation_trace = next(item for item in traces if item["tool"] == "generate_ideas")
     assert ideation_trace["model"] == "deterministic_baseline"

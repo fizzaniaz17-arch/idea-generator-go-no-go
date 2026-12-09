@@ -46,6 +46,9 @@ def test_compose_builds_and_checks_every_application() -> None:
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
     services = compose["services"]
     assert APP_SERVICES <= services.keys()
+    assert services["gateway"]["environment"]["IDEATION_URL"] == (
+        "${IDEATION_URL:-http://ideation:8000}"
+    )
 
     for name in APP_SERVICES:
         service = services[name]
@@ -82,6 +85,16 @@ def test_kubernetes_deploys_every_application_with_health_and_resources() -> Non
         assert {"requests", "limits"} <= container["resources"].keys()
         assert "ephemeral-storage" in container["resources"]["requests"]
         assert "ephemeral-storage" in container["resources"]["limits"]
+
+
+def test_gateway_config_includes_ideation_upstream() -> None:
+    config = next(
+        resource
+        for resource in load_kubernetes_resources()
+        if resource["kind"] == "ConfigMap"
+        and resource["metadata"]["name"] == "app-config"
+    )
+    assert config["data"]["IDEATION_URL"] == "http://ideation:8000"
 
 
 def test_storage_workloads_disable_service_account_tokens_and_bound_ephemeral_storage() -> None:

@@ -1,0 +1,35 @@
+dimension: feasibility
+version: 4
+scale: 0-5
+anchors:
+  0: "The required work cannot fit available capacity or has a blocking constraint with no viable scope change."
+  1: "The estimated work substantially exceeds capacity and no credible reduction is defined."
+  2: "The estimate exceeds capacity, but a smaller deliverable could fit if scope is reduced."
+  3: "The defined scope fits available capacity with little spare time and explicit trade-offs."
+  4: "The estimate fits capacity with a modest buffer and the required technology is available."
+  5: "The estimate uses no more than two-thirds of capacity, key dependencies are available, and a substantial buffer remains."
+worked_examples:
+  0:
+    idea: "A regulated product requiring unavailable approvals within the project term."
+    evidence: "Fictional plan confirms the approval cannot be obtained before the deadline."
+    rationale: "A blocking dependency makes the stated scope infeasible."
+  1:
+    idea: "A large app estimated at 300 hours."
+    evidence: "Fictional profile provides 100 team-hours and no scope reduction."
+    rationale: "The estimate greatly exceeds capacity."
+  2:
+    idea: "A large app estimated at 150 hours."
+    evidence: "Fictional profile provides 100 team-hours; a smaller prototype is estimated at 60 hours."
+    rationale: "The full scope does not fit, but a concrete reduced scope does."
+  3:
+    idea: "A prototype estimated at 90 hours."
+    evidence: "Fictional profile provides 100 team-hours and lists the required tools."
+    rationale: "The defined scope fits, with little buffer and explicit trade-offs."
+  4:
+    idea: "A prototype estimated at 80 hours."
+    evidence: "Fictional profile provides 100 team-hours and confirms the toolchain is available."
+    rationale: "The work fits with a modest capacity margin."
+  5:
+    idea: "A prototype estimated at 60 hours."
+    evidence: "Fictional profile provides 100 team-hours, confirms the toolchain, and identifies no blocking dependency."
+    rationale: "The estimate leaves at least one-third of capacity available as buffer."

@@ -21,6 +21,16 @@ reproduce the assigned split exactly: 306/78 records, 51/13 ideas, 0/306 and
 held-out JSONL SHA-256 is
 `0513dabc9693244ebbc42d2b82d9f8377a3333cb8d46eb024100c485e521d3be`.
 
+## Status update — 2026-12-09
+
+PR #67 was merged on 2026-12-06 as merge commit
+`76e791f69a870ee09e7c0942f01fc5a7f5da3c6e`. Its Python test job, ten Docker
+builds, and SonarCloud check passed on PR head `e06f264`. The details below
+about the original pilot limitations remain applicable. The current local
+working tree includes further scorer-runtime integration, the completed
+source-derived review artifacts, and draft handoff reports; none is part of
+that merged PR or covered by its CI.
+
 ## Pipeline
 
 The fine-tuning pipeline validates annotation JSONL against the scoring
@@ -57,17 +67,10 @@ follow-up commits beyond remote `main`: `1c84014268ba4bd8bce210603ac4f490553ce24
 `76078e33f286a2449816ad2a2c5312bba20ced55`,
 `0ad4014c10b0019b0b977a2a990dbc8d4d64f720`, and
 `05587767a4d6ab1645e23abd8ff2dcb20f4688a2`. These follow-up commits are not
-in `main`; full CI has not run on them. Local verification reported 264 Python
-tests passing and Ruff passing. Subsequent retrieval-review workflow and
-submission-documentation updates are also branch-local; their focused review
-tests and validators pass, but full CI has not run on those updates.
-
-PR #67 is open. Its first CI run passed the Python test job and all ten Docker
-builds, while SonarCloud reported path-handling and complexity findings in the
-new retrieval-review utilities. Those findings were addressed by constraining
-review file paths to the repository and extracting focused validation helpers;
-the latest local run passed 272 Python tests and Ruff. SonarCloud and full CI
-must pass on the follow-up commit before merge.
+in `main` at the time those experiment-branch commits were recorded. PR #67
+later included the QLoRA evidence and retrieval-review pilot and was merged;
+the then-open status and intermediate test counts have been superseded by the
+status update above.
 
 ## Model configuration
 
@@ -157,7 +160,7 @@ split). No held-out labels were used for training or model selection.
 Command:
 
 ```powershell
-C:\Users\mmube\AppData\Local\idea-generator-qlora-py311\Scripts\python.exe -u -m jobs.finetune.train --train-file jobs/finetune/prepared/train.jsonl --output-dir jobs/finetune/runs/official-qlora-full-2026-12-06 --model-revision fe8a4ea1ffedaf415f4da2f062534de366a451e6 --device cuda --qlora-4bit --epochs 3 --learning-rate 0.0002 --gradient-accumulation-steps 8 --minimum-train-examples 300 --max-length 512 --max-target-tokens 224 --gradient-checkpointing
+$env:USERPROFILE\AppData\Local\idea-generator-qlora-py311\Scripts\python.exe -u -m jobs.finetune.train --train-file jobs/finetune/prepared/train.jsonl --output-dir jobs/finetune/runs/official-qlora-full-2026-12-06 --model-revision fe8a4ea1ffedaf415f4da2f062534de366a451e6 --device cuda --qlora-4bit --epochs 3 --learning-rate 0.0002 --gradient-accumulation-steps 8 --minimum-train-examples 300 --max-length 512 --max-target-tokens 224 --gradient-checkpointing
 ```
 
 The final adapter SHA-256 is
@@ -190,7 +193,7 @@ The evaluation report SHA-256 is
 Evaluation command:
 
 ```powershell
-C:\Users\mmube\AppData\Local\idea-generator-qlora-py311\Scripts\python.exe -u -m jobs.finetune.evaluate --test-file jobs/finetune/prepared/test.jsonl --base-model TinyLlama/TinyLlama-1.1B-Chat-v1.0 --model-revision fe8a4ea1ffedaf415f4da2f062534de366a451e6 --adapter jobs/finetune/runs/official-qlora-full-2026-12-06/adapter --training-config jobs/finetune/runs/official-qlora-full-2026-12-06/training_config.json --output jobs/finetune/runs/official-qlora-full-2026-12-06/evaluation.json --device cuda --minimum-human-checked 60 --max-new-tokens 128
+$env:USERPROFILE\AppData\Local\idea-generator-qlora-py311\Scripts\python.exe -u -m jobs.finetune.evaluate --test-file jobs/finetune/prepared/test.jsonl --base-model TinyLlama/TinyLlama-1.1B-Chat-v1.0 --model-revision fe8a4ea1ffedaf415f4da2f062534de366a451e6 --adapter jobs/finetune/runs/official-qlora-full-2026-12-06/adapter --training-config jobs/finetune/runs/official-qlora-full-2026-12-06/training_config.json --output jobs/finetune/runs/official-qlora-full-2026-12-06/evaluation.json --device cuda --minimum-human-checked 60 --max-new-tokens 128
 ```
 
 | Metric | Base model | Fine-tuned QLoRA |
