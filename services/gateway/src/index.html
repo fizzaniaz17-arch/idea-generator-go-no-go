@@ -8,194 +8,391 @@
     :root {
       color-scheme: light;
       font-family: Inter, "Segoe UI", Arial, sans-serif;
-      color: #17283f;
-      background: #f3f7fb;
+      color: #192b3f;
+      background: #f5f7fb;
       font-synthesis: none;
-      --ink: #17283f;
-      --muted: #64758b;
-      --brand: #3158d5;
-      --brand-dark: #2444ae;
-      --teal: #0e887f;
-      --line: #e1e9f2;
+      --ink: #192b3f;
+      --muted: #6b7b8d;
+      --brand: #276f69;
+      --brand-dark: #1d5b56;
+      --line: #e3e9ef;
       --surface: #fff;
-      --canvas: #f3f7fb;
+      --canvas: #f5f7fb;
+      --sidebar: #14283b;
+      --mint: #dff3ed;
     }
     *{box-sizing:border-box}
-    body{margin:0;background:radial-gradient(ellipse at 82% 10%,#e0f3f0 0,transparent 28%),var(--canvas);color:var(--ink)}
-    .topbar{background:#14263f;color:white;padding:15px max(24px,calc((100vw - 1320px)/2));display:flex;justify-content:space-between;align-items:center;gap:24px;box-shadow:0 4px 18px #12233d20}
-    .brand{display:flex;align-items:center;gap:11px;min-width:max-content}
-    .brand-mark{display:grid;place-items:center;width:37px;height:37px;border-radius:12px;background:linear-gradient(145deg,#53d4bd,#2d95a6);color:#082e3d;font-size:18px;font-weight:900}
-    .topbar h1{font-size:18px;letter-spacing:-.3px;margin:0}.topbar small{display:block;color:#bbcadb;font-size:12px;font-weight:500;margin-top:2px}
-    .api-config{display:flex;gap:9px;align-items:center;max-width:510px;width:52%}.api-config label{color:#d2deeb;font-size:12px;font-weight:650}
-    .api-config input{background:#213954;color:white;border-color:#48627d}.api-config button{width:auto;min-width:76px;margin:0}
-    .shell{max-width:1320px;margin:30px auto;padding:0 24px 40px}
-    .hero{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:32px;padding:30px 34px;margin-bottom:22px;border-radius:22px;background:linear-gradient(118deg,#172e4a 0%,#1d4560 66%,#167a78 120%);color:white;box-shadow:0 14px 34px #1c3c5930}
-    .hero:after{content:"";position:absolute;width:270px;height:270px;right:9%;top:-180px;border:1px solid #ffffff20;border-radius:50%;box-shadow:0 0 0 32px #ffffff08,0 0 0 65px #ffffff06;pointer-events:none}
-    .hero-copy{max-width:650px;position:relative;z-index:1}.eyebrow{display:inline-block;margin-bottom:10px;color:#8ce3d0;font-size:11px;font-weight:800;letter-spacing:1.15px;text-transform:uppercase}
-    .hero h2{font-size:clamp(25px,3vw,36px);line-height:1.13;letter-spacing:-1px;margin:0 0 10px}.hero p{max-width:590px;margin:0;color:#d3e2ef;font-size:14px;line-height:1.65}
-    .hero-steps{position:relative;z-index:1;display:grid;gap:9px;min-width:220px}.hero-step{display:flex;align-items:center;gap:10px;padding:10px 13px;border:1px solid #ffffff25;border-radius:12px;background:#ffffff0d;color:#eef8fc;font-size:13px;font-weight:650}
-    .step-number{display:grid;place-items:center;width:25px;height:25px;border-radius:8px;background:#5bd2bb;color:#103d4a;font-size:12px;font-weight:850}
-    .columns{display:grid;grid-template-columns:330px minmax(0,1fr);gap:22px;align-items:start}
-    .panel,.result{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:21px;margin-bottom:17px;box-shadow:0 5px 18px #2039550b}
-    .panel h2{font-size:18px;letter-spacing:-.25px;margin:0 0 5px}.panel h3{font-size:16px;margin:0 0 12px}
-    .panel-intro{margin:0 0 16px;color:var(--muted);font-size:12px;line-height:1.55}
-    .muted{color:var(--muted);font-size:13px;line-height:1.55}.field{margin:12px 0}.field label{display:block;font-size:12px;font-weight:700;margin-bottom:6px;color:#304258}
-    input,select,textarea,button{font:inherit;width:100%;padding:11px 12px;border:1px solid #ced9e5;border-radius:9px;background:white;color:var(--ink);transition:border-color .16s ease,box-shadow .16s ease,background .16s ease}
-    input::placeholder,textarea::placeholder{color:#8998aa}
-    input:focus,select:focus,textarea:focus{outline:none;border-color:#5074e2;box-shadow:0 0 0 3px #3158d51c}
-    textarea{min-height:100px;resize:vertical}
-    button{background:var(--brand);border-color:var(--brand);color:white;font-weight:700;cursor:pointer;margin-top:8px;box-shadow:0 2px 5px #2548b51c}
+    body{margin:0;background:var(--canvas);color:var(--ink);min-height:100vh}
+    button,input,select,textarea{font:inherit}
+    button,input,select,textarea{border:1px solid #d4dde6;border-radius:10px;padding:11px 13px;background:#fff;color:var(--ink)}
+    input,select,textarea{width:100%}
+    input::placeholder,textarea::placeholder{color:#95a1ae}
+    input:focus,select:focus,textarea:focus{outline:none;border-color:#4b9a8b;box-shadow:0 0 0 3px #4b9a8b20}
+    textarea{min-height:120px;resize:vertical}
+    button{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700;cursor:pointer;transition:background .16s ease,border .16s ease,transform .16s ease}
     button:hover:not(:disabled){background:var(--brand-dark);border-color:var(--brand-dark);transform:translateY(-1px)}
-    button:focus-visible,a:focus-visible{outline:3px solid #17a69a;outline-offset:2px}
-    button.secondary{background:#fff;color:var(--brand);border-color:#cdd8f6;box-shadow:none}
-    button.secondary:hover:not(:disabled){background:#f2f5ff;border-color:#aabcf3}
-    button.danger{background:#a82b3a;border-color:#a82b3a}
+    button:focus-visible,a:focus-visible{outline:3px solid #60b8a8;outline-offset:3px}
     button:disabled{opacity:.55;cursor:not-allowed}
-    .button-row{display:flex;gap:9px}.button-row button{flex:1}
-    .status{margin:0 0 19px;padding:13px 16px;border:1px solid #d5e1fa;border-left:4px solid var(--brand);border-radius:11px;background:#edf3ff;color:#26457f;font-size:13px;font-weight:600}
+    button.secondary{background:#fff;color:var(--brand);border-color:#cbdedb;box-shadow:none}
+    button.secondary:hover:not(:disabled){background:#f0f8f6;border-color:#a9ccc5}
+    button.danger{background:#a82b3a;border-color:#a82b3a}
+    a{color:var(--brand)}
+    .hidden{display:none!important}
+    .app-shell{display:grid;grid-template-columns:250px minmax(0,1fr);min-height:100vh}
+    .app-shell.signed-out{grid-template-columns:minmax(0,1fr)}
+    .sidebar{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:24px 16px 18px;background:var(--sidebar);color:#f4f8fa}
+    .brand{display:flex;align-items:center;gap:11px;padding:3px 8px 27px}
+    .brand-mark{display:grid;place-items:center;width:39px;height:39px;flex:none;border-radius:13px;background:linear-gradient(145deg,#71d4b8,#4aa5a0);color:#123845;font-size:19px;font-weight:900}
+    .brand h1{margin:0;font-size:16px;letter-spacing:-.3px}.brand p{margin:4px 0 0;color:#a8bdca;font-size:11px}
+    .nav-caption{margin:10px 10px 8px;color:#879bab;font-size:10px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase}
+    .side-nav{display:grid;gap:5px}
+    .nav-link{display:flex;align-items:center;gap:11px;padding:11px 12px;border:1px solid transparent;border-radius:10px;color:#c9d6df;text-decoration:none;font-size:13px;font-weight:650;transition:background .15s ease,color .15s ease}
+    .nav-link:hover{background:#ffffff0e;color:#fff}
+    .nav-link[aria-current=page]{background:#24483f;color:#c8f2e3;border-color:#326258}
+    .nav-icon{display:grid;place-items:center;width:23px;height:23px;border-radius:7px;background:#ffffff10;color:#a5dfd1;font-size:12px}
+    .sidebar-bottom{margin-top:auto}
+    .privacy-note{margin:15px 4px;padding:13px;border:1px solid #ffffff16;border-radius:12px;background:#ffffff08;color:#b6c7d1;font-size:11px;line-height:1.55}
+    .sidebar-bottom button{width:100%}
+    .app-main{min-width:0}
+    .topbar{position:sticky;z-index:5;top:0;display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:79px;padding:14px clamp(20px,4vw,48px);border-bottom:1px solid var(--line);background:#ffffffed;backdrop-filter:blur(14px)}
+    .topbar-copy p{margin:0 0 4px;color:var(--brand);font-size:10px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase}
+    .topbar h2{margin:0;font-size:19px;letter-spacing:-.35px}
+    .topbar-actions{display:flex;align-items:center;gap:12px}
+    .account-chip{display:flex;align-items:center;gap:9px;color:#546678;font-size:12px;font-weight:650}
+    .avatar{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--mint);color:#23655d;font-size:12px;font-weight:800}
+    .topbar-actions button{width:auto;margin:0;padding:8px 11px;font-size:12px}
+    .content-area{width:min(1180px,100%);margin:0 auto;padding:24px clamp(16px,4vw,48px) 48px}
+    .status{margin:0 0 18px;padding:11px 14px;border:1px solid #d6e5f4;border-left:4px solid #3972bb;border-radius:10px;background:#edf5ff;color:#315779;font-size:13px;font-weight:600}
     .status.error{background:#fff1f0;border-color:#f5d6d3;border-left-color:#c74747;color:#922d31}
     .status.success{background:#e9f8f1;border-color:#d0eddf;border-left-color:#18865e;color:#176a3a}
-    .hidden{display:none!important}
+    .auth-screen{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(300px,.8fr);gap:clamp(28px,6vw,84px);align-items:center;max-width:990px;min-height:calc(100vh - 160px);margin:0 auto;padding:28px 0}
+    .auth-story{padding:10px 0}
+    .eyebrow{display:inline-block;margin-bottom:12px;color:var(--brand);font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase}
+    .auth-story h2{max-width:570px;margin:0 0 14px;font-size:clamp(32px,5vw,52px);line-height:1.07;letter-spacing:-1.8px}
+    .auth-story>p{max-width:520px;margin:0;color:var(--muted);font-size:15px;line-height:1.75}
+    .auth-points{display:grid;gap:12px;margin-top:28px}
+    .auth-point{display:flex;align-items:flex-start;gap:11px;color:#4d6273;font-size:13px;line-height:1.5}
+    .point-check{display:grid;place-items:center;width:23px;height:23px;flex:none;border-radius:8px;background:var(--mint);color:var(--brand);font-weight:900}
+    .panel,.result{padding:22px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:0 7px 26px #1d31490a}
+    .auth-card{padding:25px}
+    .auth-card h2{margin:0;font-size:21px;letter-spacing:-.5px}
+    .auth-card .panel-intro{margin-bottom:20px}
+    .auth-card .button-row{margin-top:17px}
+    .auth-card .button-row button{flex:1}
+    .auth-footnote{margin:17px 0 0;color:#8290a0;font-size:11px;line-height:1.55}
+    .page{animation:page-in .22s ease-out}
+    @keyframes page-in{from{opacity:.5;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+    .page-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:6px 0 22px}
+    .page-heading h2{margin:0;font-size:26px;letter-spacing:-.7px}
+    .page-heading p{max-width:650px;margin:7px 0 0;color:var(--muted);font-size:13px;line-height:1.55}
+    .dashboard-hero{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:29px 32px;margin:5px 0 19px;border-radius:18px;background:linear-gradient(116deg,#18384b,#226b64);color:#fff;box-shadow:0 12px 30px #1c4d4430}
+    .dashboard-hero:after{content:"";position:absolute;right:8%;top:-160px;width:260px;height:260px;border:1px solid #ffffff20;border-radius:50%;box-shadow:0 0 0 28px #ffffff08,0 0 0 58px #ffffff06;pointer-events:none}
+    .dashboard-hero>div{position:relative;z-index:1}
+    .dashboard-hero .eyebrow{color:#a5e8d2}
+    .dashboard-hero h2{margin:0 0 9px;font-size:clamp(24px,3vw,34px);line-height:1.15;letter-spacing:-.8px}
+    .dashboard-hero p{max-width:600px;margin:0;color:#d6e8e7;font-size:13px;line-height:1.65}
+    .hero-actions{display:flex;flex:none;gap:9px}
+    .hero-actions button{width:auto;white-space:nowrap;background:#8ce0c4;border-color:#8ce0c4;color:#153a3c}
+    .hero-actions button.secondary{background:#ffffff12;border-color:#ffffff48;color:#fff}
+    .stat-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;margin:0 0 20px}
+    .stat-card{padding:17px 19px;border:1px solid var(--line);border-radius:14px;background:#fff}
+    .stat-card span{display:block;color:var(--muted);font-size:11px;font-weight:700}
+    .stat-card strong{display:block;margin-top:8px;color:#213e4d;font-size:24px;letter-spacing:-.5px}
+    .section-title{margin:0 0 12px;font-size:16px;letter-spacing:-.2px}
+    .action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+    .action-card{display:flex;align-items:flex-start;gap:14px;padding:19px;border:1px solid var(--line);border-radius:14px;background:#fff;text-align:left;color:var(--ink);box-shadow:none}
+    .action-card:hover{border-color:#aed2c9;background:#fbfefd}
+    .action-icon{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:11px;background:#e6f4f0;color:var(--brand);font-size:17px}
+    .action-card strong{display:block;margin:2px 0 5px;font-size:14px}
+    .action-card small{display:block;color:var(--muted);font-size:12px;font-weight:400;line-height:1.5}
+    .panel{margin:0 0 16px}
+    .panel h2{margin:0 0 6px;font-size:18px;letter-spacing:-.3px}
+    .panel h3{margin:0 0 10px;font-size:15px}
+    .panel-intro{margin:0 0 17px;color:var(--muted);font-size:12px;line-height:1.6}
+    .form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+    .field{min-width:0;margin:10px 0}
+    .field label{display:block;margin:0 0 6px;color:#354b5d;font-size:12px;font-weight:700}
+    .field-help{display:block;margin-top:5px;color:#8794a2;font-size:11px;line-height:1.45}
+    .field-wide{grid-column:1/-1}
+    .button-row{display:flex;gap:9px}
+    .button-row button{flex:1}
+    .panel>button{margin-top:8px}
+    .muted{color:var(--muted);font-size:13px;line-height:1.6}
     .badge{display:inline-block;padding:6px 10px;border-radius:999px;background:#edf1f7;font-size:11px;font-weight:800;letter-spacing:.25px}
     .badge.go{background:#d9f5e4;color:#126a3b}.badge.pivot{background:#fff1cc;color:#765100}.badge.no-go{background:#ffe0e0;color:#8a2028}.badge.insufficient{background:#e8eaf0;color:#4c5667}
-    .score-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
-    .score{padding:12px;border:1px solid var(--line);border-radius:10px;background:linear-gradient(145deg,#fff,#f8fafd)}
-    .score strong{display:block;font-size:11px;text-transform:capitalize;color:#52647a}.score span{font-size:20px;font-weight:800;color:#243f80}
-    .score .score-reason{display:block;margin-top:5px;color:var(--muted);line-height:1.45}
-    .gate-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:13px 0}
-    .gate{padding:9px 10px;background:#f5f8fb;border:1px solid #edf1f5;border-radius:8px;font-size:12px;font-weight:650}
+    .score-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:15px 0}
+    .score{padding:13px;border:1px solid var(--line);border-radius:11px;background:#fbfcfe}
+    .score strong{display:block;color:#52647a;font-size:11px;text-transform:capitalize}
+    .score span{color:#234d55;font-size:20px;font-weight:800}
+    .score .score-reason{display:block;margin-top:7px;color:var(--muted);font-size:12px;line-height:1.5}
+    .score small{color:#718091;font-size:10px}
+    .gate-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+    .gate{padding:10px 11px;border:1px solid #edf1f5;border-radius:9px;background:#f7f9fb;font-size:12px;font-weight:650}
     .pass{color:#176a3a}.fail{color:#a3222c}.gate.unknown{color:#64758b;background:#f3f5f8}
-    .evidence{border-left:3px solid #63bcae;padding:10px 12px;margin:9px 0;background:#f3faf9;border-radius:0 8px 8px 0;font-size:13px}
-    .evidence a{color:#2456d6;font-weight:650}.evidence small{display:block;color:var(--muted);margin-top:5px}
-    .trace{max-height:250px;overflow:auto;background:#14243a;color:#c9f3e5;border:1px solid #263e58;border-radius:10px;padding:13px;font:12px/1.6 Consolas,monospace;white-space:pre-wrap}
-    .idea-card{border:1px solid var(--line);border-radius:13px;padding:17px;margin-top:14px;background:#fff}
+    .evidence{margin:9px 0;padding:12px 13px;border-left:3px solid #63bcae;border-radius:0 9px 9px 0;background:#f3faf9;font-size:13px;line-height:1.55}
+    .evidence a{color:#2456d6;font-weight:650}.evidence small{display:block;margin-top:5px;color:var(--muted)}
+    .trace{max-height:420px;overflow:auto;padding:15px;border:1px solid #263e58;border-radius:12px;background:#14243a;color:#c9f3e5;font:12px/1.7 Consolas,monospace;white-space:pre-wrap}
+    .idea-card{margin-top:14px;padding:18px;border:1px solid var(--line);border-radius:14px;background:#fff}
     .idea-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .idea-head h3{margin:0}
     .inline{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-    .note{font-size:12px;color:#735315;background:#fff8df;border:1px solid #f5e8b8;border-radius:9px;padding:11px}
+    .note{padding:12px;border:1px solid #f1e4b7;border-radius:10px;background:#fff9e6;color:#735315;font-size:12px;line-height:1.55}
+    .explain-box{padding:15px;border:1px solid #dfece7;border-radius:12px;background:#f4faf7}
+    .explain-box h3{margin:0 0 6px;font-size:14px}
+    .explain-box p{margin:0;color:#506778;font-size:12px;line-height:1.65}
+    .meter{height:8px;overflow:hidden;margin:12px 0 7px;border-radius:99px;background:#e7edf1}
+    .meter span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#67c4a4,#26716a)}
+    .table-wrap{overflow-x:auto}
     table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
-    td{padding:10px;border-bottom:1px solid var(--line)}tr:nth-child(even){background:#f6f8fb}td:first-child{text-transform:capitalize;font-weight:650}
-    #history .muted{padding:9px 0;border-bottom:1px solid #edf1f5}
-    #history button{width:auto;margin:0 0 0 8px;padding:5px 9px;font-size:11px;vertical-align:middle}
-    @media(max-width:900px){.columns{grid-template-columns:1fr}.hero{align-items:flex-start}.hero-steps{min-width:190px}.api-config{width:58%}}
-    @media(max-width:620px){
-      .topbar{display:block;padding:14px 18px}.api-config{width:100%;max-width:none;margin-top:13px;flex-wrap:wrap}
-      .api-config label{width:100%}.api-config input{min-width:0;flex:1}.shell{margin:19px auto;padding:0 15px 28px}
-      .hero{display:block;padding:24px 21px;border-radius:17px}.hero-steps{grid-template-columns:1fr;margin-top:19px}
-      .panel{padding:17px;border-radius:14px}.inline{gap:7px}.score-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    td,th{padding:10px;border-bottom:1px solid var(--line);text-align:left}
+    th{color:#697a89;font-size:11px;text-transform:uppercase;letter-spacing:.4px}
+    tr:nth-child(even){background:#f7f9fb}
+    td:first-child{text-transform:capitalize;font-weight:650}
+    #history .muted{padding:10px 0;border-bottom:1px solid #edf1f5}
+    #history button{width:auto;margin:0 0 0 8px;padding:6px 9px;font-size:11px;vertical-align:middle}
+    .guide-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+    .guide-card{padding:17px;border:1px solid var(--line);border-radius:13px;background:#fff}
+    .guide-card h3{margin:0 0 7px;font-size:14px}
+    .guide-card p,.guide-card li{color:#607285;font-size:12px;line-height:1.65}
+    .guide-card p{margin:0}
+    .guide-card ul{margin:8px 0 0;padding-left:18px}
+    .connection-settings summary{color:#354b5d;font-size:13px;font-weight:700;cursor:pointer}
+    .connection-settings[open] summary{margin-bottom:14px}
+    @media(max-width:900px){
+      .app-shell{grid-template-columns:210px minmax(0,1fr)}
+      .dashboard-hero{align-items:flex-start;flex-direction:column}
+      .hero-actions{flex-wrap:wrap}
+      .auth-screen{gap:30px}
     }
-    @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
+    @media(max-width:680px){
+      .app-shell{display:block}
+      .sidebar{position:static;height:auto;padding:12px 12px 10px}
+      .brand{padding:2px 4px 12px}
+      .side-nav{display:flex;gap:5px;overflow-x:auto;padding-bottom:3px}
+      .nav-caption,.privacy-note,.sidebar-bottom{display:none}
+      .nav-link{flex:none;padding:9px 10px;font-size:12px}
+      .nav-icon{display:none}
+      .topbar{position:static;min-height:66px;padding:11px 16px}
+      .topbar h2{font-size:17px}
+      .account-chip{font-size:0}
+      .topbar-actions{gap:7px}
+      .topbar-actions button{padding:7px 9px}
+      .content-area{padding:17px 14px 32px}
+      .auth-screen{grid-template-columns:1fr;gap:18px;min-height:0;padding:10px 0 20px}
+      .auth-story h2{font-size:34px}
+      .auth-points{gap:8px;margin-top:18px}
+      .auth-card{padding:19px}
+      .dashboard-hero{padding:22px}
+      .hero-actions{width:100%}
+      .hero-actions button{flex:1}
+      .stat-grid{gap:8px}
+      .stat-card{padding:13px}
+      .stat-card strong{font-size:20px}
+      .action-grid,.guide-grid{grid-template-columns:1fr}
+      .form-grid{grid-template-columns:1fr}
+      .field-wide{grid-column:auto}
+      .score-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .page-heading{align-items:flex-start;flex-direction:column}
+    }
+    @media(max-width:390px){.nav-link{padding:8px;font-size:11px}.stat-grid{grid-template-columns:1fr 1fr}.stat-card:last-child{grid-column:1/-1}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition:none!important}}
   </style>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand"><span class="brand-mark" aria-hidden="true">i</span><h1>Idea Generator <small>Go / No-Go decision workspace</small></h1></div>
-    <div class="api-config">
-      <label for="apiBase">API address</label>
-      <input id="apiBase" aria-label="API address" type="url">
-      <button id="saveApi" class="secondary" type="button">Set</button>
-    </div>
-  </header>
-  <main class="shell">
-    <section class="hero" aria-labelledby="welcomeTitle">
-      <div class="hero-copy">
-        <span class="eyebrow">Make your next project count</span>
-        <h2 id="welcomeTitle">From a spark of an idea to a clearer next step.</h2>
-        <p>Explore opportunities, check your idea against evidence, and see where to improve. When the evidence is not strong enough, the app says so.</p>
+  <div class="app-shell" id="appShell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">i</span>
+        <div><h1>Idea Generator</h1><p>Go / No-Go workspace</p></div>
       </div>
-      <div class="hero-steps" aria-label="How it works">
-        <div class="hero-step"><span class="step-number">1</span>Set your goals</div>
-        <div class="hero-step"><span class="step-number">2</span>Discover or validate</div>
-        <div class="hero-step"><span class="step-number">3</span>Review the evidence</div>
+      <nav class="side-nav" aria-label="Main navigation">
+        <p class="nav-caption">Workspace</p>
+        <a class="nav-link" href="#dashboard" data-page-link><span class="nav-icon" aria-hidden="true">⌂</span>Overview</a>
+        <a class="nav-link" href="#discover" data-page-link><span class="nav-icon" aria-hidden="true">✦</span>Discover ideas</a>
+        <a class="nav-link" href="#validate" data-page-link><span class="nav-icon" aria-hidden="true">✓</span>Validate an idea</a>
+        <a class="nav-link" href="#ideas" data-page-link><span class="nav-icon" aria-hidden="true">▤</span>My ideas</a>
+        <p class="nav-caption">Your space</p>
+        <a class="nav-link" href="#profile" data-page-link><span class="nav-icon" aria-hidden="true">◉</span>Profile</a>
+        <a class="nav-link" href="#activity" data-page-link><span class="nav-icon" aria-hidden="true">↗</span>Run activity</a>
+        <a class="nav-link" href="#guide" data-page-link><span class="nav-icon" aria-hidden="true">?</span>How decisions work</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="privacy-note">Your profile helps tailor suggestions. You can leave unknown details blank and update your profile any time.</div>
       </div>
-    </section>
-    <output id="notice" class="status" aria-live="polite">Sign in to save your profile and run idea workflows.</output>
-    <div class="columns">
-      <aside>
-        <section class="panel">
-          <h2>Account</h2>
-          <p class="panel-intro">Sign in to keep your profile, ideas, and comparisons together.</p>
-          <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="username"></div>
-          <div class="field"><label for="password">Password</label><input id="password" type="password" minlength="8" autocomplete="current-password"></div>
-          <div class="button-row"><button id="register" type="button">Create account</button><button id="login" class="secondary" type="button">Sign in</button></div>
+    </aside>
+    <div class="app-main">
+      <header class="topbar">
+        <div class="topbar-copy">
+          <p>Idea Generator</p>
+          <h2 id="pageTitle">Welcome</h2>
+        </div>
+        <div class="topbar-actions">
+          <div id="accountChip" class="account-chip hidden"><span class="avatar" aria-hidden="true">S</span><span id="userLabel">Student workspace</span></div>
           <button id="logout" class="secondary hidden" type="button">Sign out</button>
+        </div>
+      </header>
+      <main class="content-area">
+        <output id="notice" class="status" aria-live="polite">Sign in or create an account to start.</output>
+        <section id="authScreen" class="auth-screen" aria-labelledby="authTitle">
+          <div class="auth-story">
+            <span class="eyebrow">A clearer way to choose your project</span>
+            <h2 id="authTitle">Turn a project idea into a confident next step.</h2>
+            <p>Explore opportunities or bring your own idea. Review the evidence, understand the trade-offs, and decide what to do next.</p>
+            <div class="auth-points">
+              <div class="auth-point"><span class="point-check" aria-hidden="true">✓</span><span>Get suggestions shaped around your skills, time, and goals.</span></div>
+              <div class="auth-point"><span class="point-check" aria-hidden="true">✓</span><span>See score reasons, evidence sources, and the checks behind each verdict.</span></div>
+              <div class="auth-point"><span class="point-check" aria-hidden="true">✓</span><span>Keep your profile and idea history in one private workspace.</span></div>
+            </div>
+          </div>
+          <section class="panel auth-card" aria-labelledby="accountTitle">
+            <h2 id="accountTitle">Welcome back</h2>
+            <p class="panel-intro">Sign in to your workspace or create an account to get started.</p>
+            <form id="accountForm">
+              <div class="field">
+                <label for="email">Email address</label>
+                <input id="email" type="email" autocomplete="username" placeholder="you@example.com" required>
+              </div>
+              <div class="field">
+                <label for="password">Password</label>
+                <input id="password" type="password" minlength="8" autocomplete="current-password" placeholder="At least 8 characters" required>
+                <small class="field-help">Use at least 8 characters.</small>
+              </div>
+              <div class="button-row">
+                <button id="login" type="submit">Sign in</button>
+                <button id="register" class="secondary" type="button">Create account</button>
+              </div>
+            </form>
+            <p class="auth-footnote">Your password is used to sign in to this project account. Never reuse a password from another service.</p>
+          </section>
         </section>
-        <section class="panel">
-          <h2>Student profile</h2>
-          <p class="panel-intro">Only entered details are used; leave anything unknown blank.</p>
-          <div class="field"><label for="studentName">Student name</label><input id="studentName" autocomplete="name"></div>
-          <div class="field"><label for="degree">Degree</label><input id="degree" placeholder="Software Engineering"></div>
-          <div class="field"><label for="university">University</label><input id="university" placeholder="FAST-NUCES"></div>
-          <div class="field"><label for="campus">Campus</label><input id="campus" placeholder="Islamabad Campus"></div>
-          <button id="fillConfirmedProfile" class="secondary" type="button">Fill Hamza's confirmed identity</button>
-          <div class="field"><label for="skills">Skills (comma separated)</label><input id="skills" placeholder="Python, React"></div>
-          <div class="field"><label for="skillLevels">Skill levels (optional)</label><input id="skillLevels" placeholder="Python: beginner, React: intermediate"></div>
-          <div class="field"><label for="learningPriorities">Learning priorities</label><input id="learningPriorities" placeholder="API design, testing"></div>
-          <div class="field"><label for="careerPriorities">Career priorities for this project</label><input id="careerPriorities" placeholder="Optional"></div>
-          <div class="inline">
-            <div class="field"><label for="hours">Hours / week</label><input id="hours" type="number" min="1" max="168"></div>
-            <div class="field"><label for="weeks">Weeks available</label><input id="weeks" type="number" min="1" max="52"></div>
-          </div>
-          <div class="inline">
-            <div class="field"><label for="team">Team size</label><input id="team" type="number" min="1" max="20"></div>
-            <div class="field"><label for="compute">Compute</label><select id="compute"><option value="">Not provided</option><option>laptop</option><option>free_gpu</option><option>paid</option></select></div>
-          </div>
-          <div class="inline">
-            <div class="field"><label for="goal">Project goal</label><select id="goal"><option value="">Not provided</option><option value="startup">Startup</option><option value="portfolio">Portfolio</option><option value="course_project">Course project</option></select></div>
-            <div class="field"><label for="projectBudget">Project budget (USD)</label><input id="projectBudget" type="number" min="0" max="100000" step="1"></div>
-          </div>
-          <div class="field"><label for="technology">Available technology (comma separated)</label><input id="technology" placeholder="Laptop, Python, free hosting"></div>
-          <div class="field"><label for="interests">Interests (comma separated)</label><input id="interests" placeholder="Education, devtools"></div>
-          <button id="saveProfile" type="button">Save profile</button>
-        </section>
-        <section class="panel">
-          <h2>Idea history</h2>
-          <p class="panel-intro">Revisit saved ideas, compare scores, and inspect earlier versions.</p>
-          <button id="refreshHistory" class="secondary" type="button">Refresh</button>
-          <div class="inline">
-            <div class="field"><label for="compareFirst">First idea</label><select id="compareFirst"></select></div>
-            <div class="field"><label for="compareSecond">Second idea</label><select id="compareSecond"></select></div>
-          </div>
-          <button id="compare" class="secondary" type="button">Compare six dimensions</button>
-          <div id="comparison"></div>
-          <div id="history"></div>
-        </section>
-      </aside>
-      <section>
-        <section class="panel" id="discoverPanel">
-          <h2>Discover ideas</h2>
-          <p class="panel-intro">Start with a topic—or let your profile interests guide the search.</p>
-          <div class="field"><label for="niche">Niche (optional)</label><input id="niche" placeholder="Education"></div>
-          <div class="inline">
-            <div class="field"><label for="discoverBudget">Budget (USD)</label><input id="discoverBudget" type="number" min="0" max="5" step="0.05" value="1"></div>
-            <div class="field"><label for="deepSearch">Search depth</label><select id="deepSearch"><option value="false">Standard</option><option value="true">Deep search (approval required)</option></select></div>
-          </div>
-          <button id="discover" type="button">Discover ideas</button>
-          <div id="discoverResults"></div>
-        </section>
-        <section class="panel" id="validatePanel">
-          <h2>Validate an idea</h2>
-          <p class="panel-intro">Describe the problem and your approach. Results include score dimensions, evidence, and clear reasons for any abstention.</p>
-          <div class="field"><label for="ideaTitle">Idea title</label><input id="ideaTitle" minlength="3" maxlength="160" value="Study planning tool"></div>
-          <div class="field"><label for="ideaDescription">Description</label><textarea id="ideaDescription" minlength="10" maxlength="5000">A tool that helps student teams coordinate study plans.</textarea></div>
-          <div class="inline">
-            <div class="field"><label for="ideaNiche">Niche tags</label><input id="ideaNiche" placeholder="education"></div>
-            <div class="field"><label for="estimateHours">Estimated build hours</label><input id="estimateHours" type="number" min="1" max="100000" placeholder="Leave blank to answer a question"></div>
-          </div>
-          <div class="inline">
-            <div class="field"><label for="validateBudget">Budget (USD)</label><input id="validateBudget" type="number" min="0" max="5" step="0.05" value="1"></div>
-            <div class="field"><label for="validateDeep">Search depth</label><select id="validateDeep"><option value="false">Standard</option><option value="true">Deep search (approval required)</option></select></div>
-          </div>
-          <button id="validate" type="button">Validate idea</button>
-          <div id="validateResult"></div>
-        </section>
-        <section class="panel">
-          <h2>Agent activity and trace</h2>
-          <p class="panel-intro">Follow the steps behind each run. Trace entries help explain how a result was reached.</p>
-          <div id="trace" class="trace" aria-live="polite">No run yet.</div>
-        </section>
-      </section>
+        <div id="appWorkspace" class="hidden">
+          <section class="page" id="page-dashboard" data-route="dashboard">
+            <div class="dashboard-hero">
+              <div>
+                <span class="eyebrow">Your project workspace</span>
+                <h2>Make your next project count.</h2>
+                <p>Start with a direction, test an idea you already have, or revisit earlier decisions. You stay in control at every step.</p>
+              </div>
+              <div class="hero-actions">
+                <button type="button" data-navigate="discover">Find ideas</button>
+                <button type="button" class="secondary" data-navigate="validate">Check my idea</button>
+              </div>
+            </div>
+            <div class="stat-grid" aria-label="Workspace summary">
+              <div class="stat-card"><span>Ideas in your history</span><strong id="ideaCount">0</strong></div>
+              <div class="stat-card"><span>Decision dimensions</span><strong>6</strong></div>
+              <div class="stat-card"><span>Your profile</span><strong id="profileStatus">Ready to set up</strong></div>
+            </div>
+            <h3 class="section-title">Choose what you want to do</h3>
+            <div class="action-grid">
+              <button class="action-card" type="button" data-navigate="discover">
+                <span class="action-icon" aria-hidden="true">✦</span>
+                <span><strong>Discover project ideas</strong><small>Explore ideas using your interests, goals, and available time.</small></span>
+              </button>
+              <button class="action-card" type="button" data-navigate="validate">
+                <span class="action-icon" aria-hidden="true">✓</span>
+                <span><strong>Validate an idea</strong><small>Check a project proposal against evidence, feasibility, and risk.</small></span>
+              </button>
+              <button class="action-card" type="button" data-navigate="ideas">
+                <span class="action-icon" aria-hidden="true">▤</span>
+                <span><strong>Review your ideas</strong><small>Open saved decisions, compare scores, and inspect versions.</small></span>
+              </button>
+              <button class="action-card" type="button" data-navigate="guide">
+                <span class="action-icon" aria-hidden="true">?</span>
+                <span><strong>Understand a verdict</strong><small>See how scores, evidence checks, confidence, and outcomes fit together.</small></span>
+              </button>
+            </div>
+          </section>
+          <section class="page hidden" id="page-discover" data-route="discover">
+            <div class="page-heading"><div><h2>Discover ideas</h2><p>Find project directions that fit your interests. Leave the niche blank to use interests from your profile.</p></div></div>
+            <section class="panel" id="discoverPanel">
+              <div class="form-grid">
+                <div class="field field-wide"><label for="niche">Topic or niche <span class="muted">(optional)</span></label><input id="niche" placeholder="For example, student wellbeing"></div>
+                <div class="field"><label for="discoverBudget">Search budget (USD)</label><input id="discoverBudget" type="number" min="0" max="5" step="0.05" value="1"><small class="field-help">Maximum spend for this run.</small></div>
+                <div class="field"><label for="deepSearch">Research depth</label><select id="deepSearch"><option value="false">Standard search</option><option value="true">Deep search (asks for approval)</option></select><small class="field-help">Deep search pauses for your approval before extra research.</small></div>
+              </div>
+              <button id="discover" type="button">Discover ideas</button>
+              <div id="discoverResults" aria-live="polite"></div>
+            </section>
+          </section>
+          <section class="page hidden" id="page-validate" data-route="validate">
+            <div class="page-heading"><div><h2>Validate an idea</h2><p>Describe the problem and your solution. The app will show the evidence, score reasons, and any missing information.</p></div></div>
+            <section class="panel" id="validatePanel">
+              <div class="field"><label for="ideaTitle">Idea title</label><input id="ideaTitle" minlength="3" maxlength="160" placeholder="For example, a study planning tool" required></div>
+              <div class="field"><label for="ideaDescription">What problem does it solve, and how?</label><textarea id="ideaDescription" minlength="10" maxlength="5000" placeholder="Describe who has the problem, what they need, and how your project would help." required></textarea><small class="field-help">A specific problem statement makes the research more useful.</small></div>
+              <div class="form-grid">
+                <div class="field"><label for="ideaNiche">Topic tags <span class="muted">(optional)</span></label><input id="ideaNiche" placeholder="Education, productivity"></div>
+                <div class="field"><label for="estimateHours">Estimated build hours</label><input id="estimateHours" type="number" min="1" max="100000" placeholder="Leave blank if unsure"><small class="field-help">If blank, the app may ask you before continuing.</small></div>
+                <div class="field"><label for="validateBudget">Research budget (USD)</label><input id="validateBudget" type="number" min="0" max="5" step="0.05" value="1"></div>
+                <div class="field"><label for="validateDeep">Research depth</label><select id="validateDeep"><option value="false">Standard search</option><option value="true">Deep search (asks for approval)</option></select></div>
+              </div>
+              <button id="validate" type="button">Validate idea</button>
+              <div id="validateResult" aria-live="polite"></div>
+            </section>
+          </section>
+          <section class="page hidden" id="page-ideas" data-route="ideas">
+            <div class="page-heading"><div><h2>My ideas</h2><p>Revisit saved results, compare two ideas, or review earlier versions after a what-if change or challenge.</p></div><button id="refreshHistory" class="secondary" type="button">Refresh ideas</button></div>
+            <section class="panel">
+              <h3>Compare two ideas</h3>
+              <p class="panel-intro">Compare their six scoring dimensions side by side.</p>
+              <div class="form-grid">
+                <div class="field"><label for="compareFirst">First idea</label><select id="compareFirst"></select></div>
+                <div class="field"><label for="compareSecond">Second idea</label><select id="compareSecond"></select></div>
+              </div>
+              <button id="compare" class="secondary" type="button">Compare ideas</button>
+              <div class="table-wrap" id="comparison"></div>
+            </section>
+            <section class="panel"><h3>Saved ideas</h3><div id="history"></div></section>
+          </section>
+          <section class="page hidden" id="page-profile" data-route="profile">
+            <div class="page-heading"><div><h2>Your profile</h2><p>Share only what you want. These details help tailor suggestions and assess project feasibility.</p></div></div>
+            <section class="panel">
+              <div class="form-grid">
+                <div class="field"><label for="studentName">Name <span class="muted">(optional)</span></label><input id="studentName" autocomplete="name"></div>
+                <div class="field"><label for="degree">Degree or program</label><input id="degree" placeholder="Software Engineering"></div>
+                <div class="field"><label for="university">University</label><input id="university" placeholder="Your university"></div>
+                <div class="field"><label for="campus">Campus</label><input id="campus" placeholder="Your campus"></div>
+                <div class="field"><label for="skills">Skills</label><input id="skills" placeholder="Python, React"><small class="field-help">Separate skills with commas.</small></div>
+                <div class="field"><label for="skillLevels">Skill levels <span class="muted">(optional)</span></label><input id="skillLevels" placeholder="Python: beginner, React: intermediate"><small class="field-help">Use beginner, intermediate, or advanced.</small></div>
+                <div class="field"><label for="learningPriorities">What would you like to learn?</label><input id="learningPriorities" placeholder="API design, testing"></div>
+                <div class="field"><label for="careerPriorities">Career goals <span class="muted">(optional)</span></label><input id="careerPriorities" placeholder="Open-source experience"></div>
+                <div class="field"><label for="hours">Hours available per week</label><input id="hours" type="number" min="1" max="168"></div>
+                <div class="field"><label for="weeks">Weeks available</label><input id="weeks" type="number" min="1" max="52"></div>
+                <div class="field"><label for="team">Team size</label><input id="team" type="number" min="1" max="20"></div>
+                <div class="field"><label for="compute">Compute resources</label><select id="compute"><option value="">Not provided</option><option>laptop</option><option>free_gpu</option><option>paid</option></select></div>
+                <div class="field"><label for="goal">Main project goal</label><select id="goal"><option value="">Not provided</option><option value="startup">Startup</option><option value="portfolio">Portfolio</option><option value="course_project">Course project</option></select></div>
+                <div class="field"><label for="projectBudget">Project budget (USD)</label><input id="projectBudget" type="number" min="0" max="100000" step="1"></div>
+                <div class="field"><label for="technology">Available technology</label><input id="technology" placeholder="Laptop, Python, free hosting"></div>
+                <div class="field"><label for="interests">Interests</label><input id="interests" placeholder="Education, developer tools"></div>
+              </div>
+              <button id="saveProfile" type="button">Save profile</button>
+            </section>
+          </section>
+          <section class="page hidden" id="page-activity" data-route="activity">
+            <div class="page-heading"><div><h2>Run activity</h2><p>Follow the visible steps recorded during an idea search or validation. A trace is supporting context, not a substitute for checking the sources.</p></div></div>
+            <section class="panel"><h3>Latest run trace</h3><p class="panel-intro">Each line records the time, agent, activity type, tool, and reported cost.</p><div id="trace" class="trace" aria-live="polite">No run yet. Start a Discover or Validate task to see activity.</div></section>
+          </section>
+          <section class="page hidden" id="page-guide" data-route="guide">
+            <div class="page-heading"><div><h2>How decisions work</h2><p>Use a verdict as a structured aid for discussion—not a promise that a project will succeed or fail.</p></div></div>
+            <div class="guide-grid">
+              <article class="guide-card"><h3>1. Evidence comes first</h3><p>The app gathers evidence for an idea. A demo fixture is marked separately and excluded from scoring; open verified sources to judge whether they support the claim.</p></article>
+              <article class="guide-card"><h3>2. Six dimensions are scored</h3><p>Demand, competition, differentiation, feasibility, risk, and learning are rated from 0 to 5. Each rating includes a reason and confidence where available.</p></article>
+              <article class="guide-card"><h3>3. Gates can change the outcome</h3><p>Evidence coverage, feasibility, risk, and similarity checks can prevent a high average from becoming a GO. A failed gate includes a reason when the system has one.</p></article>
+              <article class="guide-card"><h3>4. The overall score is weighted</h3><p>The displayed score is a weighted summary of the six dimension ratings. Weights can reflect your selected project goal; the result also reports confidence and stability.</p></article>
+              <article class="guide-card"><h3>What each verdict means</h3><ul><li><strong>GO:</strong> the configured gates and score support proceeding.</li><li><strong>PIVOT:</strong> there may be promise, but improve the idea before committing.</li><li><strong>NO-GO:</strong> a gate or score currently argues against proceeding as described.</li><li><strong>INSUFFICIENT EVIDENCE:</strong> the app cannot responsibly make a stronger call yet.</li></ul></article>
+              <article class="guide-card"><h3>Keep your judgment in the loop</h3><p>Review the source links, look at weak dimensions and failed gates, and use challenge or what-if tools to explore changes. Scores are estimates based on available evidence, not facts about future success.</p></article>
+            </div>
+            <details class="panel connection-settings">
+              <summary>Connection settings</summary>
+              <p class="panel-intro">Normally the app uses the server address that opened this page. Change this only when connecting to a different API.</p>
+              <div class="field"><label for="apiBase">API address</label><input id="apiBase" aria-label="API address" type="url"></div>
+              <button id="saveApi" class="secondary" type="button">Save API address</button>
+            </details>
+          </section>
+        </div>
+      </main>
     </div>
-  </main>
+  </div>
 <script type="module">
 import { readRunEvents } from "/run-stream.mjs";
 (() => {
@@ -203,6 +400,15 @@ import { readRunEvents } from "/run-stream.mjs";
   const $ = (id) => document.getElementById(id);
   const apiAddress = $("apiBase");
   apiAddress.value = localStorage.getItem("ideaApiBase") || window.location.origin;
+  const pageTitles = {
+    dashboard: "Overview",
+    discover: "Discover ideas",
+    validate: "Validate an idea",
+    ideas: "My ideas",
+    profile: "Your profile",
+    activity: "Run activity",
+    guide: "How decisions work",
+  };
 
   function show(message, type = "") {
     const notice = $("notice");
@@ -217,6 +423,44 @@ import { readRunEvents } from "/run-stream.mjs";
   function authHeaders() {
     return state.token ? { Authorization: `Bearer ${state.token}` } : {};
   }
+  function renderRoute() {
+    const authenticated = Boolean(state.token);
+    $("appShell").classList.toggle("signed-out", !authenticated);
+    $("sidebar").classList.toggle("hidden", !authenticated);
+    $("authScreen").classList.toggle("hidden", authenticated);
+    $("appWorkspace").classList.toggle("hidden", !authenticated);
+    $("accountChip").classList.toggle("hidden", !authenticated);
+    $("logout").classList.toggle("hidden", !authenticated);
+    if (!authenticated) {
+      if (window.location.hash) {
+        window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+      }
+      $("pageTitle").textContent = "Welcome";
+      return;
+    }
+
+    const requestedPage = window.location.hash.slice(1);
+    const activePage = pageTitles[requestedPage] ? requestedPage : "dashboard";
+    if (window.location.hash !== `#${activePage}`) {
+      window.history.replaceState(null, "", `#${activePage}`);
+    }
+    $("pageTitle").textContent = pageTitles[activePage];
+    document.querySelectorAll(".page").forEach((page) => {
+      page.classList.toggle("hidden", page.dataset.route !== activePage);
+    });
+    document.querySelectorAll("[data-page-link]").forEach((link) => {
+      if (link.getAttribute("href") === `#${activePage}`) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+  }
+  function clearSession() {
+    state.token = "";
+    state.userId = "";
+    localStorage.removeItem("ideaToken");
+    localStorage.removeItem("ideaUser");
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+    renderRoute();
+  }
   async function api(path, method, body) {
     const response = await fetch(`${base()}${path}`, {
       method: method === undefined ? "GET" : method,
@@ -224,7 +468,10 @@ import { readRunEvents } from "/run-stream.mjs";
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const value = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(value.detail || `Request failed (${response.status})`);
+    if (!response.ok) {
+      if (response.status === 401 && state.token && !path.startsWith("/auth/")) clearSession();
+      throw new Error(value.detail || `Request failed (${response.status})`);
+    }
     return value;
   }
   function words(value) {
@@ -261,18 +508,28 @@ import { readRunEvents } from "/run-stream.mjs";
     return item;
   }
   async function account(path) {
-    const result = await api(path, "POST", { email: $("email").value, password: $("password").value });
+    const email = $("email");
+    const password = $("password");
+    if (!email.checkValidity()) return email.reportValidity();
+    if (!password.checkValidity()) return password.reportValidity();
+    const result = await api(path, "POST", { email: email.value.trim(), password: password.value });
     state.token = result.token;
     state.userId = result.user_id;
     localStorage.setItem("ideaToken", state.token);
     localStorage.setItem("ideaUser", state.userId);
-    $("logout").classList.remove("hidden");
-    show(`Signed in as ${state.userId}.`, "success");
+    password.value = "";
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#dashboard`);
+    renderRoute();
     await loadProfile();
     await refreshHistory();
+    show("Your workspace is ready.", "success");
   }
   async function loadProfile() {
     const profile = await api("/profile");
+    $("userLabel").textContent = profile.name || "Student workspace";
+    $("profileStatus").textContent = profile.skills?.length || profile.interests?.length || profile.hours_per_week
+      ? "Personalised"
+      : "Ready to set up";
     $("studentName").value = profile.name || "";
     $("degree").value = profile.degree || "";
     $("university").value = profile.university || "";
@@ -312,6 +569,7 @@ import { readRunEvents } from "/run-stream.mjs";
       interests: words($("interests").value),
     });
     show("Profile saved. New runs will use these settings.", "success");
+    $("profileStatus").textContent = "Personalised";
   }
   function appendTrace(record) {
     const output = $("trace");
@@ -402,7 +660,30 @@ import { readRunEvents } from "/run-stream.mjs";
     heading.append(el("span", badgeText, `badge ${badgeClass}`));
     card.append(heading);
     card.append(el("p", idea.description, "muted"));
-    card.append(el("p", `Score ${verdict.score}/100 · confidence ${verdict.confidence} · ${verdict.stability}`, "muted"));
+    const summaries = {
+      GO: "The configured checks and score support moving forward. Review the sources and plan before committing.",
+      PIVOT: "There may be promise here, but the idea needs changes. Look at weaker dimensions and suggested improvements.",
+      "NO-GO": "A current check or score argues against proceeding with the idea as described. Review the reasons before deciding.",
+      INSUFFICIENT_EVIDENCE: "There is not enough verified evidence or required information for a stronger recommendation yet.",
+    };
+    const plainLanguage = el("div", undefined, "explain-box");
+    plainLanguage.append(el("h3", "In plain language"));
+    plainLanguage.append(el("p", summaries[verdict.verdict] || "Review the checks and evidence below to understand this result."));
+    card.append(plainLanguage);
+    const score = Number(verdict.score);
+    const confidence = Math.round(Number(verdict.confidence) * 100);
+    card.append(el("p", `Overall score ${score}/100 · ${confidence}% confidence · ${verdict.stability.toLowerCase()} result`, "muted"));
+    const meter = el("div", undefined, "meter");
+    const fill = document.createElement("span");
+    fill.style.width = `${Math.max(0, Math.min(100, score))}%`;
+    fill.setAttribute("role", "progressbar");
+    fill.setAttribute("aria-label", "Overall score");
+    fill.setAttribute("aria-valuemin", "0");
+    fill.setAttribute("aria-valuemax", "100");
+    fill.setAttribute("aria-valuenow", String(Math.max(0, Math.min(100, score))));
+    meter.append(fill);
+    card.append(meter);
+    card.append(el("p", "The score is a weighted summary; gates and evidence can still change the verdict.", "muted"));
     const gates = el("div", undefined, "gate-list");
     for (const [name, status] of Object.entries(verdict.gates)) {
       const stateClass = status === "pass" || status === "fail" ? status : "unknown";
@@ -410,27 +691,41 @@ import { readRunEvents } from "/run-stream.mjs";
     }
     card.append(gates);
     if (verdict.gate_reasons && Object.keys(verdict.gate_reasons).length) {
-      for (const [name, reason] of Object.entries(verdict.gate_reasons)) card.append(el("p", `${name}: ${reason}`, "note"));
+      for (const [name, reason] of Object.entries(verdict.gate_reasons)) {
+        const explanation = el("div", undefined, "note");
+        explanation.append(el("strong", `${name.replaceAll("_", " ")} check: `), el("span", reason));
+        card.append(explanation);
+      }
     }
+    card.append(el("p", "Dimension scores use a 0–5 scale. Each reason explains the rating; confidence indicates how certain that rating is.", "muted"));
     const scores = el("div", undefined, "score-grid");
     for (const item of verdict.scores) {
       const score = el("div", undefined, "score");
       score.append(el("strong", item.dimension.replaceAll("_", " ")));
       score.append(el("span", `${item.score}/5`));
-      score.append(el("small", ` · conf ${item.confidence}`));
+      score.append(el("small", ` · ${Math.round(Number(item.confidence) * 100)}% confidence`));
       score.append(el("small", item.reason || "No scoring explanation supplied.", "score-reason"));
       scores.append(score);
     }
     card.append(scores);
-    card.append(el("p", `Weights: ${Object.entries(verdict.weights).map(([key, value]) => `${key} ${value}`).join(" · ")}`, "muted"));
-    if (verdict.sensitivity && verdict.sensitivity.reasons.length) {
-      card.append(el("p", `Sensitivity flips: ${verdict.sensitivity.reasons.join("; ")}`, "note"));
+    card.append(el("p", `Weights used (%): ${Object.entries(verdict.weights).map(([key, value]) => `${key.replaceAll("_", " ")} ${Number(value).toFixed(1)}`).join(" · ")}`, "muted"));
+    if (verdict.sensitivity) {
+      const sensitivityMessage = verdict.sensitivity.flipped
+        ? `Stability check: the result changed in ${verdict.sensitivity.flipped} of ${verdict.sensitivity.runs} small variations.`
+        : `Stability check: the result stayed the same across ${verdict.sensitivity.runs} small variations.`;
+      const sensitivity = el("div", undefined, verdict.sensitivity.flipped ? "note" : "explain-box");
+      sensitivity.append(el("p", sensitivityMessage));
+      if (verdict.sensitivity.reasons.length) {
+        sensitivity.append(el("p", `Possible changes: ${verdict.sensitivity.reasons.join("; ")}`));
+      }
+      card.append(sensitivity);
     }
     if (verdict.verdict === "INSUFFICIENT_EVIDENCE") {
-      card.append(el("p", "This result abstains because verified evidence or confidence is insufficient.", "note"));
+      card.append(el("p", "The system holds back rather than guessing. Add better sources or the missing feasibility information and try again.", "note"));
     }
     const evidence = el("div");
-    evidence.append(el("strong", "Evidence"));
+    evidence.append(el("h3", "Evidence used"));
+    evidence.append(el("p", "Verified sources can support scoring; demo fixtures are shown for context but are excluded.", "muted"));
     for (const item of verdict.evidence || []) evidence.append(renderEvidence(item));
     card.append(evidence);
     if (verdict.what_would_make_go && verdict.what_would_make_go.length) {
@@ -514,10 +809,12 @@ import { readRunEvents } from "/run-stream.mjs";
     await startRun(response, $("discoverResults"));
   }
   async function validateIdea() {
+    if (!$("ideaTitle").checkValidity()) return $("ideaTitle").reportValidity();
+    if (!$("ideaDescription").checkValidity()) return $("ideaDescription").reportValidity();
     const estimate = $("estimateHours").value;
     const idea = {
-      title: $("ideaTitle").value,
-      description: $("ideaDescription").value,
+      title: $("ideaTitle").value.trim(),
+      description: $("ideaDescription").value.trim(),
       niche_tags: words($("ideaNiche").value),
     };
     if (estimate) idea.estimated_hours = Number(estimate);
@@ -533,6 +830,7 @@ import { readRunEvents } from "/run-stream.mjs";
     const history = $("history");
     const first = $("compareFirst");
     const second = $("compareSecond");
+    $("ideaCount").textContent = String(result.ideas.length);
     first.replaceChildren();
     second.replaceChildren();
     history.replaceChildren();
@@ -558,11 +856,22 @@ import { readRunEvents } from "/run-stream.mjs";
     if (!firstId || !secondId) throw new Error("Save at least two ideas before comparing.");
     const result = await api(`/compare?first_id=${encodeURIComponent(firstId)}&second_id=${encodeURIComponent(secondId)}`);
     const table = document.createElement("table");
+    const header = document.createElement("tr");
+    header.append(
+      el("th", "Dimension"),
+      el("th", result.first?.idea?.title || "First idea"),
+      el("th", result.second?.idea?.title || "Second idea"),
+    );
+    const tableHead = document.createElement("thead");
+    tableHead.append(header);
+    const tableBody = document.createElement("tbody");
     for (const [name, values] of Object.entries(result.dimensions)) {
       const row = document.createElement("tr");
       row.append(el("td", name.replaceAll("_", " ")), el("td", String(values.first)), el("td", String(values.second)));
-      table.append(row);
+      tableBody.append(row);
     }
+    table.setAttribute("aria-label", "Idea dimension comparison");
+    table.append(tableHead, tableBody);
     $("comparison").replaceChildren(table);
   }
   async function withErrors(action) {
@@ -570,32 +879,32 @@ import { readRunEvents } from "/run-stream.mjs";
     catch (error) { show(error.message, "error"); }
   }
   $("saveApi").addEventListener("click", () => {
+    if (!apiAddress.checkValidity()) return apiAddress.reportValidity();
     localStorage.setItem("ideaApiBase", base());
     show(`API address set to ${base()}.`, "success");
   });
+  $("accountForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    withErrors(() => account("/auth/login"));
+  });
   $("register").addEventListener("click", () => withErrors(() => account("/auth/register")));
-  $("login").addEventListener("click", () => withErrors(() => account("/auth/login")));
   $("logout").addEventListener("click", () => {
-    state.token = "";
-    state.userId = "";
-    localStorage.removeItem("ideaToken");
-    localStorage.removeItem("ideaUser");
+    clearSession();
     show("Signed out.");
   });
-  $("fillConfirmedProfile").addEventListener("click", () => {
-    $("studentName").value = "Hamza Ahmad";
-    $("degree").value = "Software Engineering";
-    $("university").value = "FAST-NUCES";
-    $("campus").value = "Islamabad Campus";
-    show("Confirmed identity filled. Add any personal project details you choose, then save the profile.", "success");
+  document.querySelectorAll("[data-navigate]").forEach((item) => {
+    item.addEventListener("click", () => {
+      window.location.hash = item.dataset.navigate;
+    });
   });
+  window.addEventListener("hashchange", renderRoute);
   $("saveProfile").addEventListener("click", () => withErrors(saveProfile));
   $("discover").addEventListener("click", () => withErrors(discover));
   $("validate").addEventListener("click", () => withErrors(validateIdea));
   $("refreshHistory").addEventListener("click", () => withErrors(refreshHistory));
   $("compare").addEventListener("click", () => withErrors(compare));
+  renderRoute();
   if (state.token) {
-    $("logout").classList.remove("hidden");
     withErrors(async () => {
       await loadProfile();
       await refreshHistory();

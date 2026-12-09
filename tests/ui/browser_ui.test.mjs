@@ -180,29 +180,39 @@ test("account, profile, empty history, and compare validation work in the browse
   const { context, page } = await openPage();
   t.after(() => context.close());
 
+  assert.equal(await page.locator("#authScreen").isVisible(), true);
+  assert.equal(await page.locator("#appWorkspace").isVisible(), false);
+  assert.equal(await page.locator("#sidebar").isVisible(), false);
   await page.getByLabel("Email").fill("student@example.test");
   await page.getByLabel("Password").fill("password123");
   await page.getByRole("button", { name: "Create account" }).click();
-  await page.getByText("Signed in as user-1.", { exact: true }).waitFor();
+  await page.getByText("Your workspace is ready.", { exact: true }).waitFor();
+  assert.equal(await page.locator("#authScreen").isVisible(), false);
+  assert.equal(await page.locator("#page-dashboard").isVisible(), true);
+  await page.getByRole("link", { name: "My ideas" }).click();
   await page.getByText("No saved ideas yet.", { exact: true }).waitFor();
 
-  await page.getByRole("button", { name: "Fill Hamza's confirmed identity" }).click();
-  await page.getByLabel("Skills (comma separated)").fill("Python, Playwright");
+  await page.getByRole("link", { name: "Profile" }).click();
+  await page.locator("#studentName").fill("Test Student");
+  await page.locator("#degree").fill("Computer Science");
+  await page.locator("#university").fill("Test University");
+  await page.locator("#campus").fill("Main campus");
+  await page.getByLabel("Skills").fill("Python, Playwright");
   await page.getByLabel("Skill levels (optional)").fill("Python: beginner");
-  await page.getByLabel("Learning priorities").fill("API design, testing");
-  await page.getByLabel("Career priorities for this project").fill("Open-source experience");
-  await page.getByLabel("Hours / week").fill("18");
-  await page.getByLabel("Interests (comma separated)").fill("Education, Health");
-  await page.getByLabel("Available technology (comma separated)").fill("Python, SQLite");
+  await page.getByLabel("What would you like to learn?").fill("API design, testing");
+  await page.getByLabel("Career goals (optional)").fill("Open-source experience");
+  await page.getByLabel("Hours available per week").fill("18");
+  await page.getByLabel("Interests").fill("Education, Health");
+  await page.getByLabel("Available technology").fill("Python, SQLite");
   await page.getByRole("button", { name: "Save profile" }).click();
   await page.getByText("Profile saved. New runs will use these settings.", { exact: true }).waitFor();
 
   assert.deepEqual(savedProfile, {
     user_id: "user-1",
-    name: "Hamza Ahmad",
-    degree: "Software Engineering",
-    university: "FAST-NUCES",
-    campus: "Islamabad Campus",
+    name: "Test Student",
+    degree: "Computer Science",
+    university: "Test University",
+    campus: "Main campus",
     skills: ["Python", "Playwright"],
     skill_levels: { Python: "beginner" },
     learning_priorities: ["API design", "testing"],
@@ -217,13 +227,18 @@ test("account, profile, empty history, and compare validation work in the browse
     interests: ["Education", "Health"],
   });
 
-  await page.getByRole("button", { name: "Compare six dimensions" }).click();
+  await page.getByRole("link", { name: "My ideas" }).click();
+  await page.getByRole("button", { name: "Compare ideas" }).click();
   await page.getByText("Save at least two ideas before comparing.", { exact: true }).waitFor();
   assert.match(await page.locator("#notice").getAttribute("class"), /error/);
 
   await page.getByRole("button", { name: "Sign out" }).click();
+  assert.equal(await page.locator("#authScreen").isVisible(), true);
+  assert.equal(await page.locator("#appWorkspace").isVisible(), false);
+  await page.getByLabel("Email").fill("student@example.test");
+  await page.getByLabel("Password").fill("password123");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByText("Signed in as user-1.", { exact: true }).waitFor();
+  await page.getByText("Your workspace is ready.", { exact: true }).waitFor();
 });
 
 test("API failures are rendered as visible error feedback", async (t) => {
@@ -244,8 +259,30 @@ test("API failures are rendered as visible error feedback", async (t) => {
   assert.match(await page.locator("#notice").getAttribute("class"), /error/);
 });
 
+test("an expired session returns the user to the sign-in screen", async (t) => {
+  scenario = async ({ method, pathname }) => {
+    if (method === "GET" && pathname === "/profile") {
+      return json(401, { detail: "Invalid or expired token" });
+    }
+    return json(404, { detail: `Unexpected request ${method} ${pathname}` });
+  };
+
+  const { context, page } = await openPage({ authenticated: true });
+  t.after(() => context.close());
+
+  await page.getByText("Invalid or expired token", { exact: true }).waitFor();
+  assert.equal(await page.locator("#authScreen").isVisible(), true);
+  assert.equal(await page.locator("#appWorkspace").isVisible(), false);
+  assert.equal(await page.locator("#sidebar").isVisible(), false);
+});
+
 test("home layout remains usable on a narrow screen", async (t) => {
-  const { context, page } = await openPage();
+  scenario = async ({ method, pathname }) => {
+    if (method === "GET" && pathname === "/profile") return json(200, profile);
+    if (method === "GET" && pathname === "/ideas") return json(200, { ideas: [] });
+    return json(404, { detail: `Unexpected request ${method} ${pathname}` });
+  };
+  const { context, page } = await openPage({ authenticated: true });
   t.after(() => context.close());
   await page.setViewportSize({ width: 390, height: 844 });
 
@@ -254,7 +291,9 @@ test("home layout remains usable on a narrow screen", async (t) => {
     content: document.documentElement.scrollWidth,
   }));
   assert.ok(widths.content <= widths.viewport, "page should not scroll horizontally");
+  await page.getByRole("link", { name: "Discover ideas" }).click();
   await page.getByRole("button", { name: "Discover ideas" }).waitFor({ state: "visible" });
+  await page.getByRole("link", { name: "Validate an idea" }).click();
   await page.getByRole("button", { name: "Validate idea" }).waitFor({ state: "visible" });
 });
 
@@ -324,9 +363,12 @@ test("Discover, verdict challenge, what-if, history, and comparison work in the 
   const { context, page } = await openPage({ authenticated: true });
   t.after(() => context.close());
 
+  await page.getByRole("link", { name: "Discover ideas" }).click();
   await page.getByRole("button", { name: "Discover ideas" }).click();
   await page.locator("#discoverResults").getByRole("heading", { name: "Study planner" }).waitFor();
   await page.getByText("GO", { exact: true }).waitFor();
+  await page.getByText(/configured checks and score support moving forward/).waitFor();
+  await page.locator("#discoverResults [role=progressbar]").waitFor();
 
   await page.getByRole("button", { name: "Apply suggested change" }).click();
   await page.getByText("Created version 2 for Study planner.", { exact: true }).waitFor();
@@ -341,12 +383,13 @@ test("Discover, verdict challenge, what-if, history, and comparison work in the 
   await page.getByText("No verified evidence supports that objection.", { exact: true }).waitFor();
   assert.match(await page.locator("#notice").getAttribute("class"), /error/);
 
-  await page.getByRole("button", { name: "Refresh" }).click();
+  await page.getByRole("link", { name: "My ideas" }).click();
+  await page.getByRole("button", { name: "Refresh ideas" }).click();
   await page.locator("#compareFirst").selectOption("idea-1");
   await page.locator("#compareSecond").selectOption("idea-2");
-  await page.getByRole("button", { name: "Compare six dimensions" }).click();
+  await page.getByRole("button", { name: "Compare ideas" }).click();
   await page.locator("#comparison table tr").nth(5).waitFor();
-  assert.equal(await page.locator("#comparison table tr").count(), 6);
+  assert.equal(await page.locator("#comparison table tr").count(), 7);
 
   await page.getByRole("button", { name: "Versions" }).first().click();
   await page.getByText("Study planner: v1 GO · v2 GO", { exact: true }).waitFor();
@@ -407,6 +450,9 @@ test("Validate answer and approval continue to a verdict", async (t) => {
   const { context, page } = await openPage({ authenticated: true });
   t.after(() => context.close());
 
+  await page.getByRole("link", { name: "Validate an idea" }).click();
+  await page.locator("#ideaTitle").fill("Study planning tool");
+  await page.locator("#ideaDescription").fill("A tool that helps student teams coordinate study plans.");
   await page.getByRole("button", { name: "Validate idea" }).click();
   await page.getByText("How many total build hours do you estimate?", { exact: true }).waitFor();
   await page.getByLabel("Estimated total build hours").fill("120");
@@ -445,6 +491,7 @@ test("empty Discover results and stalled progress have visible feedback", async 
 
   const { context, page } = await openPage({ authenticated: true });
   t.after(() => context.close());
+  await page.getByRole("link", { name: "Discover ideas" }).click();
   await page.getByRole("button", { name: "Discover ideas" }).click();
   await page.getByText("No ideas found. Try a different niche or update your interests.", { exact: true }).waitFor();
 
@@ -465,6 +512,7 @@ test("empty Discover results and stalled progress have visible feedback", async 
     );
   });
   await page.reload();
+  await page.getByRole("link", { name: "Discover ideas" }).click();
   await page.getByRole("button", { name: "Discover ideas" }).click();
   await page.locator("#discoverResults").getByText(/Run progress timed out/).waitFor();
   await page.getByText(/Run progress timed out/).last().waitFor();
