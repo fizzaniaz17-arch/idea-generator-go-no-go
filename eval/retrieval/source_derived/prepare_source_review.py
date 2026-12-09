@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from eval.retrieval.review_paths import resolve_review_input, resolve_review_output
+from eval.retrieval.validate_review import validate_review_rows
 from services.kb.src.main import (
     CHUNK_OVERLAP,
     CHUNK_WORDS,
@@ -307,6 +308,7 @@ def build_manifest(
     safe_cards = resolve_review_input(cards_path, repository_root=root)
     safe_queries = resolve_review_input(queries_path, repository_root=root)
     safe_decisions = resolve_review_input(decisions_path, repository_root=root)
+    validation = validate_review_rows(rows, allow_pending=True)
     hits_by_query = Counter(row["query_id"] for row in rows)
     source_counts = Counter(row["source_type"] for row in rows)
     return {
@@ -317,6 +319,7 @@ def build_manifest(
         "query_path": _display_path(safe_queries, root),
         "query_sha256": _sha256_file(safe_queries),
         "query_count": len(queries),
+        "query_set_status": "approved_and_frozen",
         "decision_log_path": _display_path(safe_decisions, root),
         "decision_log_sha256": _sha256_file(safe_decisions),
         "approved_query_count": sum(
@@ -351,13 +354,30 @@ def build_manifest(
         "retrieved_at": retrieved_at.isoformat(),
         "candidate_count": len(rows),
         "candidate_source_counts": dict(sorted(source_counts.items())),
+        "preparation_status": "complete",
+        "preparation_validation": {
+            "status": "passed_allow_pending",
+            "query_count": validation["query_count"],
+            "candidate_count": validation["candidate_count"],
+            "completed_labels": validation["completed_labels"],
+            "pending_labels": validation["pending_labels"],
+        },
+        "human_review_status": "not_started",
+        "human_annotation_count": 0,
+        "strict_annotation_validation_status": "not_run",
+        "final_evaluation_status": "not_run_pending_human_review",
+        "metrics_status": "not_calculated",
+        "metrics": {
+            "precision_at_5": None,
+            "ndcg_at_5": None,
+        },
         "queries_without_results": [
             query["query_id"]
             for query in queries
             if hits_by_query[query["query_id"]] == 0
         ],
         "review_status": "pending_manual_annotation",
-        "relevance_labels_assigned": 0,
+        "relevance_labels_assigned": validation["completed_labels"],
     }
 
 

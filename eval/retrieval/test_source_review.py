@@ -214,7 +214,20 @@ def test_manifest_hashes_counts_and_review_status_are_reproducible(tmp_path):
     rows = [
         {
             "query_id": "source-q001",
+            "query_text": "volunteer shift",
+            "seed_card_id": "card_alpha",
+            "card_id": "card_alpha",
+            "source_id": "alpha",
             "source_type": "github",
+            "source_name": "Volunteer shift",
+            "source_summary": "Matches volunteer shifts.",
+            "source_url": "https://example.test/alpha",
+            "retrieval_rank": "1",
+            "retrieval_score": "0.5",
+            "relevance_label": "",
+            "reviewer": "",
+            "review_date": "",
+            "rationale": "",
         }
     ]
     timestamp = datetime(2026, 12, 9, tzinfo=timezone.utc)
@@ -253,6 +266,18 @@ def test_manifest_hashes_counts_and_review_status_are_reproducible(tmp_path):
     assert first["retrieval_settings"]["limit_per_query"] == 5
     assert first["review_status"] == "pending_manual_annotation"
     assert first["relevance_labels_assigned"] == 0
+    assert first["query_set_status"] == "approved_and_frozen"
+    assert first["preparation_status"] == "complete"
+    assert first["preparation_validation"]["status"] == "passed_allow_pending"
+    assert first["human_review_status"] == "not_started"
+    assert first["human_annotation_count"] == 0
+    assert first["strict_annotation_validation_status"] == "not_run"
+    assert first["final_evaluation_status"] == "not_run_pending_human_review"
+    assert first["metrics_status"] == "not_calculated"
+    assert first["metrics"] == {
+        "precision_at_5": None,
+        "ndcg_at_5": None,
+    }
 
 
 def test_writer_refuses_to_overwrite_existing_review_files(tmp_path):

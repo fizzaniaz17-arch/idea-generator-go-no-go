@@ -193,4 +193,12 @@ def test_score_reports_precision_and_ndcg_but_not_recall():
 
     assert report["precision_at_k_macro"] == 0.5
     assert report["ndcg_at_k_macro"] == 1.0
+    assert report["annotation_count"] == 2
+    assert report["validation_status"] == "strict_validation_passed"
+    assert report["pending_labels"] == 0
     assert report["recall_at_k"] is None
+
+
+def test_score_refuses_to_calculate_metrics_for_pending_annotations():
+    with pytest.raises(ValueError, match="1 relevance label.*missing"):
+        score_review([_row()], k=1)

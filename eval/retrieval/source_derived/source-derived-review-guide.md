@@ -8,6 +8,8 @@ mapping. `source-query-decisions.jsonl` records all 20 decisions, including
 the rejected `source-q020`. These are reviewed source-derived prompts, not
 observed user searches. The decision log records query suitability only; it
 does not provide relevance labels for retrieved candidates.
+The query file is approved and frozen for this review; its SHA-256 is recorded
+in the manifest.
 
 The generated `source-derived-review.csv` contains the results of the existing
 knowledge-base search over the captured `eval/cards.snapshot.json` corpus.
@@ -40,8 +42,12 @@ along with all other annotation columns.
 
 The adjacent manifest records the corpus, query, and decision-log hashes,
 retrieval configuration, verified seeds, candidate count, and pending review
-status. Search rankings are deterministic for the same corpus and code; the
-retrieval timestamp is run metadata and will differ on a later run.
+status. It separately records query-set approval, preparation validation,
+human-review progress, strict annotation-validation status, and final metric
+status. At preparation time, structural validation allows blank labels;
+strict final annotation validation is marked not run, and metrics are marked
+not calculated. Search rankings are deterministic for the same corpus and
+code; the retrieval timestamp is run metadata and will differ on a later run.
 
 The generator writes only to this source-derived directory and refuses to
 overwrite an existing CSV or manifest. Choose a new output path to preserve a
@@ -90,6 +96,8 @@ python -m eval.retrieval.score_review `
   --k 5
 ```
 
-Do not report retrieval-quality metrics until labels are complete and strict
-validation passes. Top-five judgments do not establish exhaustive relevance
-ground truth, so Recall@5 must not be reported.
+The scoring command also performs strict validation before calculating
+metrics, and its report includes the completed annotation count and strict
+validation status. Do not report retrieval-quality metrics until labels are
+complete and strict validation passes. Top-five judgments do not establish
+exhaustive relevance ground truth, so Recall@5 must not be reported.

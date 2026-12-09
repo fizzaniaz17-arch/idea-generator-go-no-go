@@ -50,6 +50,9 @@ def score_review(
     return {
         "query_count": validation["query_count"],
         "candidate_count": validation["candidate_count"],
+        "annotation_count": validation["completed_labels"],
+        "validation_status": "strict_validation_passed",
+        "pending_labels": validation["pending_labels"],
         "k": k,
         "precision_at_k_macro": round(
             sum(precision_scores) / len(precision_scores), 4
