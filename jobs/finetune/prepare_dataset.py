@@ -7,6 +7,7 @@ from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 from pydantic import Field, TypeAdapter, ValidationError
+from jobs.finetune.modeling import load_rubric
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DIMENSIONS = (
@@ -84,8 +85,12 @@ def _validate_rubric_version(
             line_number,
             f"'rubric_version' must use the form '{dimension}@v<number>'",
         )
-    if rubric_version != f"{dimension}@v3":
-        raise _fail(line_number, "scorer annotations must use the version-3 rubric")
+    if version_number not in {"3", "4"}:
+        raise _fail(line_number, "scorer annotations must use a supported rubric version")
+    try:
+        load_rubric(dimension, int(version_number))
+    except (OSError, ValueError) as error:
+        raise _fail(line_number, "the referenced rubric is missing or invalid") from error
 
 
 def _validate_evidence(

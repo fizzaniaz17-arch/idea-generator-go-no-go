@@ -1,7 +1,7 @@
 import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from itertools import pairwise
 from pathlib import Path
 
@@ -190,6 +190,53 @@ def _card_ngrams(card: CardRecord) -> set[str]:
     }
 
 
+TREND_LABEL_BASIS = (
+    "Deterministic classification from UTC monthly_series: "
+    "'insufficient_history' if fewer than 2 months or prior month count == 0; "
+    "'saturated' if niche share >= 0.35, niche card_count >= 5, and latest-month growth <= 0.10; "
+    "'rising' if latest-month growth > 0.20; otherwise 'flat'."
+)
+
+
+def _utc_month(timestamp: datetime) -> str:
+    """Return the UTC YYYY-MM month key for a card timestamp."""
+    utc_dt = (
+        timestamp.astimezone(timezone.utc)
+        if timestamp.tzinfo is not None
+        else timestamp.replace(tzinfo=timezone.utc)
+    )
+    return utc_dt.strftime("%Y-%m")
+
+
+def _monthly_series(niche_cards: Iterable[CardRecord]) -> list[dict[str, str | int]]:
+    """Aggregate niche cards by UTC month sorted ascending."""
+    counts = Counter(_utc_month(card.fetched_at) for card in niche_cards)
+    return [
+        {"month": month, "card_count": counts[month]}
+        for month in sorted(counts)
+    ]
+
+
+def _classify_trend_label(
+    monthly_series: list[dict[str, str | int]],
+    niche_share: float,
+    niche_card_count: int,
+) -> str:
+    """Classify a niche's monthly series into rising, flat, saturated, or insufficient_history."""
+    if len(monthly_series) < 2:
+        return "insufficient_history"
+    previous_month_count = int(monthly_series[-2]["card_count"])
+    latest_month_count = int(monthly_series[-1]["card_count"])
+    if previous_month_count == 0:
+        return "insufficient_history"
+    latest_growth = (latest_month_count - previous_month_count) / previous_month_count
+    if niche_share >= 0.35 and niche_card_count >= 5 and latest_growth <= 0.10:
+        return "saturated"
+    if latest_growth > 0.20:
+        return "rising"
+    return "flat"
+
+
 def _trend_direction(current: int, previous: int) -> str:
     if not current or not previous:
         return "insufficient_history"
@@ -256,11 +303,12 @@ def analyze(
         key=lambda item: (-len(item[1]), item[0]),
     ):
         source_counts = Counter(card.source for card in niche_cards)
+        niche_share = len(niche_cards) / len(records) if records else 0.0
         niches_report.append(
             {
                 "niche": niche,
                 "card_count": len(niche_cards),
-                "share": round(len(niche_cards) / len(records), 4) if records else 0.0,
+                "share": round(niche_share, 4),
                 "source_counts": {
                     source: source_counts.get(source, 0)
                     for source in SUPPORTED_SOURCES
@@ -277,6 +325,12 @@ def analyze(
             previous_start <= card.fetched_at.date() <= previous_end
             for card in niche_cards
         ) if previous_start and previous_end else 0
+        monthly_series = _monthly_series(niche_cards)
+        trend_label = _classify_trend_label(
+            monthly_series,
+            niche_share,
+            len(niche_cards),
+        )
         trends_report.append(
             {
                 "niche": niche,
@@ -296,6 +350,8 @@ def analyze(
                     "from": previous_start.isoformat() if previous_start else None,
                     "to": previous_end.isoformat() if previous_end else None,
                 },
+                "monthly_series": monthly_series,
+                "trend_label": trend_label,
             }
         )
 
@@ -356,6 +412,7 @@ def analyze(
         "trends": trends_report,
         "gap_candidates": gap_candidates,
         "trend_basis": "fetched_at collection dates; this measures snapshot activity, not market demand",
+        "trend_label_basis": TREND_LABEL_BASIS,
         "classification_basis": (
             "explicit niche tags when present; otherwise fixed keyword taxonomy"
         ),

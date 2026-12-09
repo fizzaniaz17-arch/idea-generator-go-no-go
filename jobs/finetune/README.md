@@ -268,6 +268,13 @@ scores. Its comparison section reports measured fine-tuned-minus-base deltas;
 it does not assert an improvement. Local inference cost is unavailable and no
 hosted-model comparison is implied.
 
+The original dataset and recorded model run use rubric v3 and remain unchanged.
+Rubric v4 is a separate version under `rubrics/v4/`; each dimension has anchors
+and fictional worked examples for scores 0–5. Dataset validation and prompt
+construction recognize v4, but the existing official adapter is not v4-trained.
+Do not use it as evidence of v4 behavior; a v4 dataset, review, training run,
+and evaluation are still required.
+
 Use Python 3.13 in a separate environment. On Windows with the tested
 CUDA 11.8 wheel:
 

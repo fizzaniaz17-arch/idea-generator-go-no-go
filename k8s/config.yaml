@@ -9,6 +9,7 @@ data:
   POSTGRES_USER: idea_app
   REDIS_URL: redis://redis:6379/0
   SCORER_URL: http://scorer:8000
+  IDEATION_URL: http://ideation:8000
   VERDICT_URL: http://verdict:8000
   KB_URL: http://kb:8000
   ORCHESTRATOR_URL: http://orchestrator:8000

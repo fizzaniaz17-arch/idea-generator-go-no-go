@@ -11,3 +11,4 @@ dist/
 build/
 jobs/finetune/prepared/
 jobs/finetune/runs/
+models/

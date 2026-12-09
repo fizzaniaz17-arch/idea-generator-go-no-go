@@ -28,6 +28,24 @@ source-derived or observed user queries are required, supply those queries and
 regenerate the CSV from that JSONL instead of treating this pilot as the final
 benchmark.
 
+## Earlier root-level source-derived packet
+
+**Authoritative review file:** the final approved source-derived set is now
+`source_derived/source-derived-review.csv` (19 approved queries, 95 candidates).
+The root-level `source-derived-review.csv` described below is an earlier
+20-query/100-candidate packet and is not the final frozen-set evaluation.
+The selected root-level CSV lacks the required `evidence_quote` review field.
+Preserve it if already being reviewed, but do not use it for the final metrics.
+Do not copy its judgments into the final dataset without checking each query
+and candidate; q018 has revised wording and q020 was rejected.
+
+`source-derived-queries.jsonl` contains 20 candidate search queries written by
+paraphrasing actual snapshot records; each query records its seed
+`source_card_id`. This earlier set is not the approved and frozen 19-query
+set. These generated prompts are not observed user searches. For the final
+query wording, decisions, metadata, review protocol, and status, use
+[`source_derived/source-derived-review-guide.md`](source_derived/source-derived-review-guide.md).
+
 ## Rating scale
 
 - **2 — directly relevant and useful:** the source substantially addresses the
@@ -66,36 +84,31 @@ review.
 - A query and source share words but solve unrelated problems. Keyword overlap
   alone is **0**, not **1**.
 
-## Validation and scoring
+## Final dataset validation and scoring
 
-From the repository root, prepare the CSV and its manifest:
-
-```powershell
-python -m eval.retrieval.prepare_review
-```
-
-Input and output paths must resolve inside the repository root. Copy external
-query files into the repository before using them.
-
-The generator refuses to overwrite an existing review CSV or manifest unless
-`--force` is passed. Never regenerate over completed human reviews; use a new
-output path or preserve a reviewed copy first.
-
-Validate the intentionally pending file:
+Use the authoritative 19-query CSV and follow the exact ordered process in
+[`source_derived/source-derived-review-guide.md`](source_derived/source-derived-review-guide.md).
+The only pre-review validation is structural validation with pending labels
+allowed:
 
 ```powershell
-python -m eval.retrieval.validate_review --csv eval/retrieval/real-corpus-review.csv --allow-pending
+python -m eval.retrieval.validate_review `
+  --csv eval/retrieval/source_derived/source-derived-review.csv `
+  --allow-pending
 ```
 
-After reviewers finish, run strict validation and compute P@5/nDCG@5:
+Only after all 95 candidates have human labels, evidence, reviewer/date, and
+rationales should strict validation run, followed by scoring:
 
 ```powershell
-python -m eval.retrieval.validate_review --csv eval/retrieval/real-corpus-review.csv
-python -m eval.retrieval.score_review --csv eval/retrieval/real-corpus-review.csv --k 5
+python -m eval.retrieval.validate_review `
+  --csv eval/retrieval/source_derived/source-derived-review.csv
+python -m eval.retrieval.score_review `
+  --csv eval/retrieval/source_derived/source-derived-review.csv `
+  --k 5
 ```
 
-The scoring command reports macro Precision@K and graded nDCG@K over the
-reviewed retrieval window (`2^grade - 1` gains). It does not report Recall@K:
-judging only the returned top five does not identify relevant sources elsewhere
-in the 1,500-card corpus. Recall requires a separate exhaustive relevant-source
-ground truth for every query.
+The scoring command performs strict validation before calculating macro P@5
+and graded nDCG@5 (`2^grade - 1` gains), and reports annotation count and
+validation status. It does not report Recall@5 because top-five judgments are
+not exhaustive ground truth.

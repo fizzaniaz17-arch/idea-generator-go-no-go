@@ -267,32 +267,45 @@ def score_idea(idea, profile, evidence, retry_callback: Callable[[], None] | Non
     accepted_evidence = [item for item in evidence if item.get("verified") is True]
     profile_payload = {
         key: profile[key]
-        for key in ("hours_per_week", "weeks_available", "team_size", "learning_priorities")
+        for key in (
+            "hours_per_week",
+            "weeks_available",
+            "team_size",
+            "learning_priorities",
+            "skills",
+            "skill_levels",
+            "available_technology",
+        )
         if profile.get(key) is not None
     }
+    idea_payload = {
+        key: idea[key]
+        for key in (
+            "title",
+            "description",
+            "estimated_hours",
+            "direct_competitor_count",
+            "market_saturated",
+            "underserved_segment",
+            "target_segment",
+            "differentiators",
+            "unaddressed_gap",
+            "risk_blocker",
+            "risk_flags",
+            "mitigations",
+            "skills_to_learn",
+        )
+        if idea.get(key) is not None
+    }
+    idea_payload["problem"] = idea_payload.pop("description", "")
     request = {
-        "idea": {
-            key: idea[key]
-            for key in (
-                "estimated_hours",
-                "direct_competitor_count",
-                "market_saturated",
-                "underserved_segment",
-                "target_segment",
-                "differentiators",
-                "unaddressed_gap",
-                "risk_blocker",
-                "risk_flags",
-                "mitigations",
-                "skills_to_learn",
-            )
-            if key in idea
-        },
+        "idea": idea_payload,
         "evidence": [
             {
                 "evidence_id": item["evidence_id"],
                 "card_id": item["card_id"],
                 "source": item["source"],
+                "text": item["quote"],
             }
             for item in accepted_evidence
         ],
@@ -307,8 +320,8 @@ def score_idea(idea, profile, evidence, retry_callback: Callable[[], None] | Non
         retry_callback,
     )
     dimensions = [item.dimension for item in response.scores]
-    if not response.parallel or len(dimensions) != len(DIMENSIONS) or set(dimensions) != set(DIMENSIONS):
-        raise UpstreamContractError("Scoring service must return all six parallel dimensions")
+    if len(dimensions) != len(DIMENSIONS) or set(dimensions) != set(DIMENSIONS):
+        raise UpstreamContractError("Scoring service must return all six dimensions")
     evidence_ids = {item["evidence_id"] for item in accepted_evidence}
     if any(not set(item.evidence_ids).issubset(evidence_ids) for item in response.scores):
         raise UpstreamContractError("Scoring service returned unknown evidence IDs")

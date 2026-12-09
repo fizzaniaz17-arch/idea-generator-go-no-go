@@ -1,0 +1,13 @@
+{
+  "annotation_count": 95,
+  "candidate_count": 95,
+  "k": 5,
+  "ndcg_at_k_macro": 0.8951,
+  "pending_labels": 0,
+  "precision_at_k_macro": 0.3895,
+  "queries_without_relevant_retrieved_candidate": 1,
+  "query_count": 19,
+  "recall_at_k": null,
+  "recall_note": "Not computed: the review set covers retrieved candidates only and does not establish exhaustive relevant-source ground truth.",
+  "validation_status": "strict_validation_passed"
+}

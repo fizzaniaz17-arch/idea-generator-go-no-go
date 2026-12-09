@@ -642,6 +642,12 @@ def _persist_training_run(
         "validation_examples": len(data.validation_rows),
         "fit_idea_ids": data.fit_ideas,
         "validation_idea_ids": data.validation_ideas,
+        "rubric_versions": sorted(
+            {
+                int(row["rubric_version"].rsplit("@v", maxsplit=1)[1])
+                for row in data.fit_rows
+            }
+        ),
         "seed": arguments.seed,
         "validation_fraction_by_idea": arguments.validation_fraction,
         "device": setup.device,

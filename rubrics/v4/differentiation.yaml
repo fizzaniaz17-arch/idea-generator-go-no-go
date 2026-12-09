@@ -1,0 +1,35 @@
+dimension: differentiation
+version: 4
+scale: 0-5
+anchors:
+  0: "No meaningful difference from alternatives is described."
+  1: "A minor feature or naming change is claimed without a clear user benefit."
+  2: "A distinct feature is described, but its user benefit or uniqueness is weakly supported."
+  3: "A meaningful differentiator addresses a stated need for a named segment."
+  4: "Multiple complementary differentiators address a documented segment-specific gap."
+  5: "Evidence supports a distinct, hard-to-substitute approach to an unmet need for the named segment."
+worked_examples:
+  0:
+    idea: "A project board with ordinary task lists."
+    evidence: "Fictional description duplicates common task-list features."
+    rationale: "No differentiator is supplied."
+  1:
+    idea: "A project board with a new color theme."
+    evidence: "Fictional description offers a visual theme without a user outcome."
+    rationale: "A cosmetic change is not a meaningful difference."
+  2:
+    idea: "A project board that exports meeting notes."
+    evidence: "Fictional description names the feature but does not show who needs it or how alternatives fall short."
+    rationale: "A distinct feature is stated, but its value and uniqueness are unsupported."
+  3:
+    idea: "A project board for small student teams with role-aware handoffs."
+    evidence: "Fictional student feedback requests clearer task ownership between meetings."
+    rationale: "The feature addresses a stated need for a named segment."
+  4:
+    idea: "An offline-first board for student teams with role-aware handoffs."
+    evidence: "Fictional feedback supports offline access and documented handoff failures."
+    rationale: "Complementary features address a supported segment-specific gap."
+  5:
+    idea: "A local-only dependency impact map for students maintaining small repositories."
+    evidence: "Fictional user tests show the workflow catches a specific impact-analysis gap without uploading repository contents."
+    rationale: "Evidence supports a distinct approach to an unmet need in the named segment."

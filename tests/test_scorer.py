@@ -1,6 +1,10 @@
+import json
+
+import httpx
 from fastapi.testclient import TestClient
 
 from services.scorer.src import main as scorer
+from services.scorer.src import model_backend
 
 
 def _evidence(count: int, platforms: tuple[str, ...] = ("hackernews", "github")):
@@ -250,3 +254,181 @@ def test_score_endpoint_accepts_legacy_evidence_ids_without_card_metadata():
     assert response.json()["score"] == 1
     assert response.json()["evidence_ids"] == ["card_legacy#c0"]
     assert response.json()["features"]["independent_card_count"] == 1
+
+
+def test_score_endpoint_rejects_v4_without_a_matching_model():
+    with TestClient(scorer.app) as client:
+        response = client.post(
+            "/score",
+            json={
+                "rubric": {"dimension": "demand_pain", "version": 4},
+                "idea": {"problem": "A specific problem."},
+                "evidence": [],
+            },
+        )
+
+    assert response.status_code == 422
+    assert "officially trained QLoRA adapter" in response.json()["detail"]
+
+
+def test_qlora_retry_once_recovers_from_single_malformed_output(monkeypatch):
+    attempts = {"demand_pain": 0}
+
+    class RetryOnceRuntime:
+        model_name = "tinyllama-qlora@abcdef123456"
+        rubric_versions = (3,)
+
+        def score(self, _payload, dimension, *, rubric_version):
+            assert rubric_version == 3
+            if dimension == "demand_pain":
+                attempts["demand_pain"] += 1
+                if attempts["demand_pain"] == 1:
+                    raise model_backend.ModelOutputError("malformed JSON on first attempt")
+            return {
+                "score": 4.0,
+                "reason": "Grounded in evidence.",
+                "evidence_ids": ["card_0#c0"],
+            }
+
+    monkeypatch.setattr(scorer, "_model_runtime", RetryOnceRuntime())
+    monkeypatch.setattr(scorer, "_fallback_runtime", None)
+    payload = scorer.ScoringContext.model_validate(
+        {"idea": {}, "evidence": _evidence(2), "profile": {}}
+    )
+
+    batch = scorer.score_all(payload)
+
+    assert attempts["demand_pain"] == 2
+    assert batch.fallback_used is False
+    assert batch.failures == []
+    assert all(item.model == RetryOnceRuntime.model_name for item in batch.scores)
+
+
+def test_qlora_retry_exhaustion_uses_hosted_fallback_with_validated_evidence(monkeypatch):
+    class FailingDemandRuntime:
+        model_name = "tinyllama-qlora@abcdef123456"
+        rubric_versions = (3,)
+
+        def score(self, _payload, dimension, *, rubric_version):
+            if dimension == "demand_pain":
+                raise model_backend.ModelOutputError("malformed JSON every time")
+            return {
+                "score": 3.5,
+                "reason": "Local QLoRA scored cleanly.",
+                "evidence_ids": ["card_0#c0"],
+            }
+
+    def fallback_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "score": 4.5,
+                                    "reason": "Hosted fallback confirmed multi-platform pain.",
+                                    "evidence_ids": ["card_0#c0", "card_1#c0"],
+                                }
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    fallback_client = httpx.Client(transport=httpx.MockTransport(fallback_handler))
+    fallback = model_backend.HostedFallbackScorer(
+        base_url="https://llm.example.com/v1",
+        model="gpt-4o-mini",
+        api_key="test-key",
+        client=fallback_client,
+    )
+    monkeypatch.setattr(scorer, "_model_runtime", FailingDemandRuntime())
+    monkeypatch.setattr(scorer, "_fallback_runtime", fallback)
+    monkeypatch.setenv("SCORER_MODEL_BACKEND", "qlora")
+
+    payload = scorer.ScoringContext.model_validate(
+        {"idea": {}, "evidence": _evidence(2), "profile": {}}
+    )
+    batch = scorer.score_all(payload)
+
+    assert batch.fallback_used is True
+    assert batch.failures == []
+    demand = next(item for item in batch.scores if item.dimension == "demand_pain")
+    assert demand.score == 4.5
+    assert demand.model == "hosted-fallback:gpt-4o-mini"
+    assert demand.evidence_ids == ["card_0#c0", "card_1#c0"]
+    other = next(item for item in batch.scores if item.dimension == "competition")
+    assert other.model == FailingDemandRuntime.model_name
+    assert scorer.ready() == {
+        "status": "ready",
+        "model": FailingDemandRuntime.model_name,
+        "fallback_configured": True,
+    }
+
+
+def test_hosted_fallback_fabricated_evidence_or_invalid_json_falls_back_to_neutral(
+    monkeypatch,
+):
+    class AlwaysFailRuntime:
+        model_name = "tinyllama-qlora@abcdef123456"
+        rubric_versions = (3,)
+
+        def score(self, _payload, dimension, *, rubric_version):
+            if dimension in {"demand_pain", "competition"}:
+                raise model_backend.ModelOutputError("bad local output")
+            return {
+                "score": 3.0,
+                "reason": "Valid local output.",
+                "evidence_ids": ["card_0#c0"],
+            }
+
+    call_count = {"n": 0}
+
+    def bad_fallback_handler(_request: httpx.Request) -> httpx.Response:
+        call_count["n"] += 1
+        if call_count["n"] == 1:
+            content = json.dumps(
+                {
+                    "score": 5.0,
+                    "reason": "Cites hallucinated evidence.",
+                    "evidence_ids": ["fabricated#c99"],
+                }
+            )
+        else:
+            content = "{not valid json"
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": content}}]},
+        )
+
+    fallback_client = httpx.Client(transport=httpx.MockTransport(bad_fallback_handler))
+    fallback = model_backend.HostedFallbackScorer(
+        base_url="http://localhost:11434/v1",
+        model="llama3.1",
+        client=fallback_client,
+    )
+    monkeypatch.setattr(scorer, "_model_runtime", AlwaysFailRuntime())
+    monkeypatch.setattr(scorer, "_fallback_runtime", fallback)
+
+    payload = scorer.ScoringContext.model_validate(
+        {"idea": {}, "evidence": _evidence(2), "profile": {}}
+    )
+    batch = scorer.score_all(payload)
+
+    assert batch.fallback_used is True
+    assert len(batch.failures) == 2
+    for failed_dim in ("demand_pain", "competition"):
+        score_item = next(item for item in batch.scores if item.dimension == failed_dim)
+        assert score_item.score == 2.5
+        assert score_item.confidence == 0.0
+        assert score_item.evidence_ids == []
+        assert score_item.model == f"{scorer.MODEL_NAME}:fallback"
+
+    failure_map = {item.dimension: item for item in batch.failures}
+    assert failure_map["demand_pain"].error_type == "ModelOutputError"
+    assert failure_map["demand_pain"].fallback == "hosted_failed"
+    assert failure_map["competition"].error_type == "ModelOutputError"
+    assert failure_map["competition"].fallback == "hosted_failed"

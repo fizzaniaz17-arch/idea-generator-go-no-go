@@ -25,6 +25,7 @@ from jobs.finetune.prepare_dataset import (
     DIMENSIONS,
     MINIMUM_HUMAN_CHECKED_TEST_EXAMPLES,
     MINIMUM_TRAIN_EXAMPLES,
+    validate_example,
 )
 
 
@@ -105,6 +106,40 @@ def test_prompt_uses_actual_v3_rubric_and_evidence():
     assert rubric["dimension"] == example["dimension"]
     assert "Score anchors" in prompt
     assert "card-0#c0" in prompt
+
+
+def test_v4_rubrics_cover_every_score_with_a_worked_example():
+    expected_scores = set(range(6))
+
+    for dimension in DIMENSIONS:
+        rubric = load_rubric(dimension, version=4)
+        assert rubric["anchors"].keys() == expected_scores
+        assert rubric["worked_examples"].keys() == expected_scores
+        assert all(
+            all(example[field].strip() for field in ("idea", "evidence", "rationale"))
+            for example in rubric["worked_examples"].values()
+        )
+
+
+def test_v4_training_prompt_uses_versioned_anchors_and_examples():
+    example = _examples(1)[0]
+    example["rubric_version"] = "demand_pain@v4"
+
+    prompt = make_prompt(example)
+
+    assert prompt.startswith("demand_pain v4.")
+    assert "Worked examples (fictional illustrations, not market evidence):" in prompt
+    assert '"0":' in prompt
+    assert '"5":' in prompt
+
+
+def test_training_example_accepts_only_registered_rubric_versions():
+    example = _examples(1)[0]
+    example["rubric_version"] = "demand_pain@v4"
+
+    validated = validate_example(example, line_number=1)
+
+    assert validated["rubric_version"] == "demand_pain@v4"
 
 
 def test_prompt_is_compact_and_independent_of_reference_labels():

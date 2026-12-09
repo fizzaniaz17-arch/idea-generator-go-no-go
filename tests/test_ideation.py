@@ -8,16 +8,23 @@ from services.kb.src.main import CardRecord
 from services.niche.src import main as niche_main
 
 
-def _card(card_id: str, source: str, text: str) -> CardRecord:
+def _card(
+    card_id: str,
+    source: str,
+    text: str,
+    *,
+    stage: str = "prototype",
+    problem: str = "Affordable campus meal planning",
+) -> CardRecord:
     return CardRecord(
         id=card_id,
         source_id=card_id,
         name=f"Campus meal project {card_id}",
         summary=text,
-        problem="Affordable campus meal planning",
+        problem=problem,
         customer="University students",
         niche_tags=["education"],
-        stage="prototype",
+        stage=stage,
         source=source,
         url=f"https://example.test/{card_id}",
         text=text,
@@ -106,3 +113,146 @@ def test_generate_reports_snapshot_errors_as_service_unavailable(monkeypatch):
 
     assert response.status_code == 503
     assert "Unable to generate ideas" in response.json()["detail"]
+
+
+def test_skeptic_rejects_defeated_idea_with_saturation_or_failure_evidence():
+    cards = [
+        _card(
+            "alpha",
+            "hackernews",
+            "Students need campus meal planning.",
+            problem="Campus meal",
+        ),
+        _card(
+            "beta",
+            "github",
+            "Campus meal market is already saturated and previous apps shut down.",
+            stage="sunset",
+            problem="Campus meal",
+        ),
+    ]
+
+    result = ideation_main.generate(
+        {"niches": ["education"], "max_rounds": 3},
+        cards=cards,
+    )
+
+    assert result["ideas"] == []
+    assert len(result["rejected_ideas"]) == 1
+    rejected = result["rejected_ideas"][0]
+    assert rejected["status"] == "rejected"
+    assert rejected["rejected_by"] == "skeptic"
+    assert rejected["defeating_evidence_ids"] == ["beta#c0"]
+    assert "beta" in rejected["rejection_reason"]
+    assert max(turn["round"] for turn in rejected["debate"]) <= 3
+    skeptic_turn = next(
+        turn for turn in rejected["debate"] if turn["agent"] == "skeptic"
+    )
+    assert skeptic_turn["evidence_ids"] == ["beta#c0"]
+    assert "defeating evidence" in result["reason"]
+
+
+def test_strict_skeptic_rejects_single_source_candidate():
+    cards = [
+        _card(
+            "alpha",
+            "hackernews",
+            "Students want campus meal tools.",
+            problem="Campus meal",
+        ),
+        _card(
+            "beta",
+            "hackernews",
+            "Another campus meal request.",
+            problem="Campus meal",
+        ),
+    ]
+
+    result = ideation_main.generate(
+        {"niches": ["education"], "max_rounds": 2, "strict_skeptic": True},
+        cards=cards,
+    )
+
+    assert result["ideas"] == []
+    assert len(result["rejected_ideas"]) == 1
+    rejected = result["rejected_ideas"][0]
+    assert rejected["status"] == "rejected"
+    assert rejected["rejected_by"] == "skeptic"
+    assert set(rejected["defeating_evidence_ids"]) == {"alpha#c0", "beta#c0"}
+
+
+def test_single_source_survivable_idea_is_revised_when_max_rounds_at_least_two():
+    cards = [
+        _card(
+            "alpha",
+            "hackernews",
+            "Students want campus meal tools.",
+            problem="Campus meal",
+        ),
+        _card(
+            "beta",
+            "hackernews",
+            "Another campus meal request.",
+            problem="Campus meal",
+        ),
+    ]
+
+    revised_result = ideation_main.generate(
+        {"niches": ["education"], "max_rounds": 2},
+        cards=cards,
+    )
+
+    assert revised_result["rejected_ideas"] == []
+    assert len(revised_result["ideas"]) == 1
+    idea = revised_result["ideas"][0]
+    assert idea["status"] == "revised"
+    assert "hackernews" in idea["revision_reason"]
+    assert "cross-source corroboration" in idea["revision_reason"]
+    assert max(turn["round"] for turn in idea["debate"]) == 2
+
+
+def test_unsupported_skeptic_objection_cannot_reject_idea(cards):
+    idea = {
+        "title": "Education Campus Meal Helper",
+        "status": "retained",
+        "evidence": [{"evidence_id": "alpha#c0"}, {"evidence_id": "beta#c0"}],
+    }
+    missing_ids_eval = ideation_main.evaluate_skeptic_objection(
+        idea,
+        {"action": "reject", "reason": "No market"},
+        cards,
+    )
+    fabricated_ids_eval = ideation_main.evaluate_skeptic_objection(
+        idea,
+        {"action": "reject", "reason": "Crowded", "evidence_ids": ["fabricated#c0"]},
+        cards,
+    )
+
+    assert missing_ids_eval["accepted"] is False
+    assert missing_ids_eval["ignored"] is True
+    assert missing_ids_eval["resulting_status"] == "retained"
+    assert fabricated_ids_eval["accepted"] is False
+    assert fabricated_ids_eval["ignored"] is True
+    assert fabricated_ids_eval["resulting_status"] == "retained"
+
+    candidate = {
+        "niche": "education",
+        "phrase": "campus meal",
+        "card_count": 2,
+        "evidence": [
+            {"card_id": "alpha", "source": "hackernews", "url": "https://example.test/alpha"},
+            {"card_id": "beta", "source": "github", "url": "https://example.test/beta"},
+        ],
+        "basis": "recurring adjacent terms across distinct cards",
+    }
+    built = ideation_main._idea_from_gap(
+        candidate,
+        {card.id: card for card in cards},
+        max_rounds=2,
+        extra_objections=[
+            {"action": "reject", "reason": "Unsupported claim", "evidence_ids": ["ghost#c0"]},
+        ],
+    )
+    assert built["status"] == "retained"
+    assert len(built["ignored_unsupported_objections"]) == 1
+    assert built["ignored_unsupported_objections"][0]["evidence_ids"] == ["ghost#c0"]

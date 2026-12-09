@@ -1,0 +1,72 @@
+{
+  "approved_query_count": 19,
+  "candidate_count": 95,
+  "candidate_source_counts": {
+    "github": 20,
+    "hackernews": 18,
+    "producthunt": 57
+  },
+  "corpus_card_count": 1500,
+  "corpus_path": "eval/cards.snapshot.json",
+  "corpus_sha256": "b454bfb2c765eccd91d22054cc093562fae23c89acea1936e83bec9609896775",
+  "decision_log_path": "eval/retrieval/source_derived/source-query-decisions.jsonl",
+  "decision_log_sha256": "517abba7fb24e9e935459c392f5088d5c26dfaf7139c512581904e4ed86077ea",
+  "final_evaluation_status": "complete",
+  "format_version": 1,
+  "human_annotation_count": 95,
+  "human_review_status": "complete",
+  "metrics": {
+    "ndcg_at_5": 0.8951,
+    "precision_at_5": 0.3895
+  },
+  "metrics_status": "calculated",
+  "missing_seed_ids": [],
+  "queries_without_results": [],
+  "query_count": 19,
+  "query_path": "eval/retrieval/source_derived/source-queries.jsonl",
+  "query_sha256": "4e95e4d1602c5a6983074c3be212814003ce0651f79adc0fb7b0b40f820f639d",
+  "query_set_status": "approved_and_frozen",
+  "rejected_query_count": 1,
+  "relevance_labels_assigned": 95,
+  "retrieval_method": "services.kb.src.main.search; hybrid BM25, hashed-token embedding cosine similarity, and reranking; one best chunk per card",
+  "retrieval_settings": {
+    "chunk_overlap": 20,
+    "chunk_words": 120,
+    "date_from": null,
+    "date_to": null,
+    "embedding_dimensions": 256,
+    "limit_per_query": 5,
+    "niches": [],
+    "score_weights": {
+      "embedding": 0.25,
+      "keyword": 0.55,
+      "rerank": 0.2
+    },
+    "sources": [],
+    "tie_break": [
+      "score_desc",
+      "card_id_asc",
+      "chunk_index_asc"
+    ]
+  },
+  "preparation_status": "complete",
+  "preparation_validation": {
+    "candidate_count": 95,
+    "completed_labels": 0,
+    "pending_labels": 95,
+    "query_count": 19,
+    "status": "passed_allow_pending"
+  },
+  "retrieved_at": "2026-12-09T10:13:52.630498+00:00",
+  "review_status": "complete",
+  "seed_count": 19,
+  "strict_annotation_validation_status": "passed",
+  "raw_score_output_path": "eval/retrieval/source_derived/source-derived-score.json",
+  "queries_without_relevant_retrieved_candidates": [
+    {
+      "query_id": "source-q007",
+      "query": "How do I schedule containers reliably across a production cluster?"
+    }
+  ],
+  "verified_seed_count": 19
+}

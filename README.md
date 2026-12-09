@@ -123,6 +123,17 @@ Copy-Item .env.example .env
 docker compose up --build
 ```
 
+After the services are healthy, verify the local user flow and deterministic
+validation with:
+
+```powershell
+python scripts/smoke_compose.py
+```
+
+The smoke test creates a uniquely named local account, runs Discover, then
+repeats the same Validate input and checks that all six scores and the verdict
+match. It does not modify evaluation files or require a hosted model.
+
 Compose builds and runs all ten HTTP application modules plus PostgreSQL and
 Redis. Application ports are bound to localhost; PostgreSQL and Redis data use
 named volumes. The KB, niche, and ideation services read `eval/cards.snapshot.json`
