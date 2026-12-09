@@ -101,3 +101,22 @@ metrics, and its report includes the completed annotation count and strict
 validation status. Do not report retrieval-quality metrics until labels are
 complete and strict validation passes. Top-five judgments do not establish
 exhaustive relevance ground truth, so Recall@5 must not be reported.
+
+The raw scorer JSON for the completed review is preserved in
+`source-derived-score.json`. For this run, `source-q007` ("How do I schedule
+containers reliably across a production cluster?") has no relevant candidate
+among its five retrieved results.
+
+### Metric definitions
+
+- **Precision@5:** for each query, count candidates in ranks 1–5 with a
+  relevance label greater than 0 and divide by 5. The reported value is the
+  macro-average across all queries.
+- **nDCG@5:** for each query, calculate DCG from ranks 1–5 using gain
+  `2^relevance_label - 1` (labels 0, 1, and 2 therefore have gains 0, 1, and
+  3) and discount `log2(rank + 1)`. Divide by ideal DCG, formed by sorting that
+  query's judged candidate labels in descending order, then macro-average
+  across queries. A query with no relevant candidates has nDCG@5 of 0.
+
+These are retrieval-component metrics only. They do not measure the overall
+Idea Generator or the quality of its go/no-go predictions.
