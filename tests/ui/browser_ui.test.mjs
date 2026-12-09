@@ -258,6 +258,25 @@ test("home layout remains usable on a narrow screen", async (t) => {
   await page.getByRole("button", { name: "Validate idea" }).waitFor({ state: "visible" });
 });
 
+test("quick navigation links target the main workflow sections", async (t) => {
+  const { context, page } = await openPage();
+  t.after(() => context.close());
+
+  const navigation = page.getByRole("navigation", { name: "Quick navigation" });
+  for (const [label, target] of [
+    ["Profile", "#profilePanel"],
+    ["Discover", "#discoverPanel"],
+    ["Validate", "#validatePanel"],
+    ["History", "#historyPanel"],
+  ]) {
+    const link = navigation.getByRole("link", { name: label });
+    assert.equal(await link.getAttribute("href"), target);
+    await link.click();
+    assert.equal(new URL(page.url()).hash, target);
+    assert.equal(await page.locator(target).count(), 1);
+  }
+});
+
 test("Discover, verdict challenge, what-if, history, and comparison work in the browser", async (t) => {
   const ideas = [
     { id: "idea-1", title: "Study planner", version: 2 },

@@ -1,8 +1,9 @@
 # Idea Generator with Go / No-Go
 
-**Submission report — 2026-12-09 (unsigned submission package draft)**<br>
-**Status: implementation, team approvals, GitHub checks, Docker checks, QLoRA evidence, and local Compose evidence are complete; two duplicate-gate scenario approvals and live Jenkins evidence remain pending.**
-Official RTX 5060 QLoRA training/3-way evaluation, live QLoRA-backed Compose smoke, 6 UI screenshots, isolated Minikube (`friend-k8s`) verification, and team contribution approvals are documented. Fizza Fatima and Hamza Ahmad confirmed their contributions and joint final-review approval on 2026-12-05. The implementation verdict rules confirm cal-04 as GO and cal-15 as NO-GO, but both remain held because explicit human approval was not supplied.
+**Submission report — 2026-12-09 (unsigned sign-off draft)**<br>
+**Status: NOT READY FOR FINAL SIGN-OFF.** The 24 verdict-calibration scenarios have explicit human approvals recorded, and official calibration validation passes on `review/verdict-calibration-all-24-approvals` at `854b4c39fbad47b34f7b0115ee9410b97aaca181`. This approval branch is not yet merged into `main`. Live Jenkins evidence and genuine PDF signatures are still pending; neither may be fabricated.
+
+Official RTX 5060 QLoRA training/3-way evaluation, two retained UI screenshots, historical isolated Minikube (`friend-k8s`) verification, and team contribution approvals are documented. Fizza Fatima and Hamza Ahmad confirmed their contributions and joint final-review approval on 2026-12-05. The team approval record is not a cryptographic signature.
 
 ## 1. Project overview
 
@@ -62,21 +63,25 @@ The scorer dataset contains 384 synthetic records for 64 idea scenarios. Its fix
 
 On those 78 reviewed synthetic examples, valid JSON increased from 17/78 (21.79%) for base `TinyLlama-1.1B` to 76/78 (97.44%) for the RTX 5060 QLoRA adapter (conditional MAE `0.0000` on the 76 valid outputs, 100.00% evidence-ID precision), compared against 73/78 (93.59%) valid JSON and MAE `0.6644` for the larger open-model reference `qwen2.5:7b` run locally via Ollama's OpenAI-compatible API (`cost_per_score_usd: null`). Two explicit `demand_pain` non-improvement failure cases are documented where 6 evidence IDs exhausted `max_new_tokens=128` before closing JSON. The small synthetic evaluation set does not establish real-world generalization.
 
-The final verdict remains deterministic (`services/verdict/src/engine.py`). The scorer runtime supports retry-once on malformed output plus a configurable OpenAI-compatible fallback (`HostedFallbackScorer`), and enforces official training mode, pinned base revision, rubric version, and adapter SHA-256 verification. The trained adapter is staged locally (gitignored) in `models/adapter/` and verified end-to-end with `gateway` (`tinyllama-qlora@fe8a4ea1ffed`). For M11 calibration, [`jobs/evaluation/evaluate_verdict.py`](../jobs/evaluation/evaluate_verdict.py) and the 24-row [`eval/verdict-calibration-draft.jsonl`](../eval/verdict-calibration-draft.jsonl) dataset contain 22 approved rows and two held duplicate-gate rows (`cal-04` and `cal-15`) awaiting team resolution.
+The final verdict remains deterministic (`services/verdict/src/engine.py`). The scorer runtime supports retry-once on malformed output plus a configurable OpenAI-compatible fallback (`HostedFallbackScorer`), and enforces official training mode, pinned base revision, rubric version, and adapter SHA-256 verification. The trained adapter is staged locally (gitignored) in `models/adapter/` and verified end-to-end with `gateway` (`tinyllama-qlora@fe8a4ea1ffed`). For M11 calibration, [`jobs/evaluation/evaluate_verdict.py`](../jobs/evaluation/evaluate_verdict.py) evaluates the 24-row [`eval/verdict-calibration-draft.jsonl`](../eval/verdict-calibration-draft.jsonl) dataset. All 24 rows are marked human-reviewed; strict official evaluation reports 24/24 predictions matching the expected verdicts (accuracy 1.0000, macro F1 1.0000). cal-04 (differentiation 3.5) predicts GO; cal-15 (differentiation 2.0) predicts NO-GO. These are verdict-calibration results, not retrieval metrics or proof of real-world performance.
 
 ## 5. Verification
 
 Local checks run on 2026-12-09 (branch `feat/complete-gpu-qlora-and-gaps`):
 
 - Python: **328 tests passed** (including M3 orchestrator state machine/retries/budget/replay, M7 monthly niche trends, M8 operative Skeptic, M10 retry + hosted fallback, M11 verdict calibration guard, and K8s manifest tests); Ruff passed; 9 UI tests passed.
+- Verdict calibration: `python -m jobs.evaluation.evaluate_verdict --input eval/verdict-calibration-draft.jsonl --official` passed with **24 rows, 24 human-reviewed, baseline accuracy 1.0000, and macro F1 1.0000**. The updated calibration and verdict-engine test modules passed **19 tests** on Python 3.14.6. No retrieval metrics were calculated in this validation.
+- Latest UI checks on `feat/final-submission-ui-polish`: `npm run test:ui` passed **10 browser tests**, including quick navigation and narrow-screen layout.
+- Latest Compose smoke on the running local project: after rebuilding the gateway from this branch, `scripts/smoke_compose.py --base-url http://127.0.0.1:8000 --timeout 180` saved a profile, returned five Discover ideas, produced deterministic six-dimension Validate results, and retrieved the run trace. This used the heuristic scorer; it does not establish a QLoRA-backed run or current Kubernetes deployment.
 - Retrieval gates: `validate_review` passed (19 queries / 95 labels); `eval.retrieval.evaluate` passed (`Recall@5=1.0`, `MRR@5=1.0` on the 20-query fixture).
 - Docker & Compose: all 10 service images built (`idea-validator/<service>:v1.0.0`) and Compose configuration validation passed. A final heuristic-mode rerun saved a profile, returned five Discover ideas, produced deterministic six-score Validate output with `INSUFFICIENT_EVIDENCE`, and retrieved the run trace.
-- UI Screenshots: 6 end-to-end screenshots captured via Playwright in [`docs/screenshots/`](./screenshots/).
+- UI evidence: two retained screenshots, [`idea-generator-home.png`](./idea-generator-home.png) and [`idea-generator-validation.png`](./idea-generator-validation.png); latest quick-navigation and responsive behavior are covered by the 10 passing browser tests above.
 - Kubernetes (`friend-k8s` Minikube + Calico CNI + `metrics-server`, documented in [`k8s-verification-evidence-2026-12-09.md`](./k8s-verification-evidence-2026-12-09.md)): 10/10 pod readiness probes passed, Calico NetworkPolicy denied `gateway` egress and allowed `tools` egress to `api.github.com:443`, `retrieval-verdict-eval` Job completed (`1/1`), `ingestion-schedule` CronJob created, live `kubectl top` + HPA CPU targets observed (`gateway 3%/70%`, `scorer 2%/70%`, `verdict 2%/70%`), and controlled `gateway` rollout + `kubectl rollout undo` restored `v1.0.0`.
 
-PR #68, PR #69, and PR #70 are merged. PR #69 and PR #70 passed the
-`test`, 10 Docker image builds, and SonarCloud checks. PR #70 merge commit
-is `fac19e8651f759c32b48a488b80c2acf463be2e6`.
+PR #68 through PR #71 are merged to `main`. PR #69 and PR #70 passed the
+`test`, 10 Docker image builds, and SonarCloud checks; PR #71 passed its test
+and 10 Docker image checks. PR #71 merge commit is
+`8b62a129842e0aaa975026751188825ad13a4659`.
 
 ## 6. Deployment and operational evidence
 
@@ -86,8 +91,11 @@ readiness smoke test, blocked gateway egress / allowed tools egress, and a
 controlled gateway rollback in December 2026. These results are historical
 and do not verify the currently configured cluster.
 
-An isolated local Compose acceptance workflow has now passed in heuristic mode. The
-test project and its named volumes were removed afterward. This is not a
+The latest local Compose smoke used the already-running Compose project and
+heuristic scorer after rebuilding its gateway from the current feature branch.
+It passed profile save, five-result Discover, deterministic six-dimension
+Validate, and trace retrieval. The smoke creates a synthetic account and run
+in the existing local database; no volumes were deleted. This is not a
 QLoRA-backed run and does not verify Kubernetes behavior.
 
 The currently configured Kubernetes context is `idea-lab-p7`, but its active
@@ -111,6 +119,6 @@ the approved report with the final submission package.
 
 ## 8. Required completion before final submission
 
-1. Explicitly review cal-04 and cal-15, then record or preserve HOLD in `eval/verdict-calibration-draft.jsonl`. Only after approval should 24/24 rows become eligible for `python -m jobs.evaluation.evaluate_verdict --official`.
-2. Record a live Jenkins run and preserve its console log or screenshot. The repository Jenkinsfile is present, but no Jenkins server URL, credentials, or run evidence is available locally.
-3. Finalize signatures and export the signed ≤10-page PDF. The team approval record is complete; a cryptographic signature is not represented by this repository table.
+1. Review and merge the calibration changes from `review/verdict-calibration-all-24-approvals` (included in the current feature branch) into `main`; the approvals and official result are not yet integrated into `main`.
+2. Run the Jenkins pipeline on the actual Jenkins service and preserve its genuine console log or screenshot. No Jenkins URL or credentials are configured in this workspace, and no live Jenkins run is claimed.
+3. Obtain genuine signatures from the team members and then replace this unsigned sign-off draft with the signed final PDF. The recorded team approval is not itself a signature; signature fields must remain blank until the people sign.
