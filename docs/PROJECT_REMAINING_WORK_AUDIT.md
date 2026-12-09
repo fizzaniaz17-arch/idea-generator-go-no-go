@@ -1,7 +1,8 @@
 # Idea Generator Project Remaining-Work Audit
 
 **Audit date:** 2026-12-09<br>
-**Repository branch:** `feature/source-derived-retrieval-evaluation`<br>
+**Audit baseline branch:** `feature/source-derived-retrieval-evaluation`<br>
+**Published handoff branch:** `handoff/hamza-laptop-demo`<br>
 **Scope:** Read-only audit of the repository, local evidence, assignment guide,
 project description, and demo rubric. The only audit-time repository addition
 is this report. No code, evaluation data/results, or Git history was changed;
@@ -86,9 +87,12 @@ Compose stack, it successfully saved a profile, returned five Discover ideas,
 ran Validate twice with identical six-dimension scores and the deterministic
 `INSUFFICIENT_EVIDENCE` verdict, and retrieved the run trace. This used
 `heuristic-scorer@v1`, not QLoRA. The isolated stack and its volumes were
-removed after the run. Current worktree verification also passed: 292 Python
-tests, repository-wide Ruff, 9 UI tests, and Compose configuration validation.
-These changes remain local and still need review and handoff.
+removed after the run. These changes were subsequently committed and published on
+`handoff/hamza-laptop-demo`. A clean clone at `687dbfe` passed 292 Python tests, Ruff, 9 UI tests, Compose
+configuration validation, and the Compose acceptance smoke. A separate clean
+clone at `9504992` passed the test, lint, UI, and Compose-config checks; the
+subsequent handoff commits have changed documentation only. The frozen
+retrieval evaluation was not modified.
 
 ## 2. Scope and evidence reviewed
 
@@ -227,9 +231,9 @@ multiple modules, an external environment, or human/team review.
 
 | Task | Why / status | Files or components | Dependencies / blocker | Expected deliverable | Priority | Effort |
 |---|---|---|---|---|---|---|
-| Run CI on the actual reviewed release branch | Latest remote Actions run #95 is Dec 6 on another branch; the current branch has two local commits ahead of `origin/main` and local modifications/untracked files. | `.github/workflows/pr-checks.yml`, current feature branch, PR | Clean, reviewed branch and PR; current local work must be reconciled first. | Passing checks attached to the exact release PR/commit, plus a deliberately failing run as the rubric requires. | **High** | **Medium** |
+| Run CI on the actual reviewed release branch | No open PR or GitHub Actions run exists for `handoff/hamza-laptop-demo` as of 2026-12-09 (checked when its tip was `9ae4eac`). The code was clean-clone tested, but not by hosted CI. | `.github/workflows/pr-checks.yml`, handoff branch, PR | Human review and creation of a release PR; the three untracked root retrieval packets need an explicit include/exclude decision. | Passing checks attached to the exact release PR/commit, plus a deliberately failing run as the rubric requires. | **High** | **Medium** |
 | Strengthen PR quality gates to match the guide | Current workflow runs UI/Python tests, Ruff, 10 Docker builds and Trivy. It has no explicit type-check, retrieval metric threshold, or standalone manifest-validation step. | `.github/workflows/pr-checks.yml`, `eval/retrieval/evaluate.py`, `tests/test_platform_manifests.py` | Decide maintained type-checker and retrieval baseline; avoid treating synthetic fixture scores as real-snapshot quality. | Required PR checks for type/lint/tests, retrieval gate, image scan/build, and Kubernetes manifest validation; prove branch protection requires them. | **High** | **Medium** |
-| Review and hand off the Compose acceptance smoke; extend failure-path coverage | `scripts/smoke_compose.py` now passes for profile save, Discover, deterministic six-score Validate, and trace retrieval, but it is still an uncommitted worktree change and does not exercise hosted fallback or failure/guardrail paths. | `scripts/smoke_compose.py`, `README.md`, `tests/`, Docker/Compose | Review and merge the current worktree changes; model/cluster fixtures for remaining paths. | Reproducible smoke included in the reviewed release, plus evidence-backed tests for applicable failure paths. | **Medium** | **Medium** |
+| Extend Compose acceptance failure-path coverage | `scripts/smoke_compose.py` is committed, published, and clean-clone verified for profile save, Discover, deterministic six-score Validate, and trace retrieval. It does not exercise hosted fallback or all failure/guardrail paths. | `scripts/smoke_compose.py`, `README.md`, `tests/`, Docker/Compose | Model/cluster fixtures for hosted fallback and cross-service failure cases. | Reproducible evidence-backed regression tests for applicable failure paths. | **Medium** | **Medium** |
 | Verify failure and guardrail cases end-to-end | Unit tests exist, but acceptance evidence still needs source timeout/empty source, malformed model output, hosted fallback, injected source text, budget exhaustion and retry behavior across service boundaries. | `tests/`, gateway/upstream, tools, scorer, AgenticOps | Working model/cluster and deterministic recorded fixtures. | Current run evidence plus regression tests for each failure path; no fabricated evidence. | **High** | **Medium** |
 
 ### 5.5 Documentation and reproducibility
@@ -237,14 +241,14 @@ multiple modules, an external environment, or human/team review.
 | Task | Why / status | Files or components | Dependencies / blocker | Expected deliverable | Priority | Effort |
 |---|---|---|---|---|---|---|
 | Reconcile stale roadmap and status statements | `MEMBER1_ROADMAP.md` still says the real services are not integrated and Compose was not run; `MEMBER2_ROADMAP.md` has many unchecked tasks despite implementation; `TEAM_WORK_PLAN.md` has a current summary but stale checklist items. The independent audit also has an older 205-test row alongside newer 286-test evidence. | `MEMBER1_ROADMAP.md`, `MEMBER2_ROADMAP.md`, `TEAM_WORK_PLAN.md`, `docs/independent-application-audit.md`, `docs/validation-evidence.md` | Verify each status with the owners before updating. | One consistent current status with dated historical evidence clearly separated from current checks. | **Medium** | **Medium** |
-| Make clean-checkout reproduction accurate | README now documents `scripts/smoke_compose.py`, and the local run passed; the runner and related changes are not yet in a reviewed commit. QLoRA instructions still require ignored files absent here and machine-specific training evidence. | `README.md`, `scripts/smoke_compose.py`, scorer and fine-tuning docs | Review/merge the current worktree; provide adapter retrieval instructions without committing weights or secrets; verify on a clean environment. | Clean-checkout steps for tests, Compose, model setup, Kubernetes and evaluation; clearly distinguish verified from pending commands. | **High** | **Medium** |
+| Complete clean-checkout reproduction | README and the published laptop handoff document the test and heuristic Compose-smoke commands; clean clones passed the documented local checks. QLoRA instructions still depend on missing run artifacts and target-specific hardware. | `README.md`, `docs/LAPTOP_HANDOFF.md`, scorer and fine-tuning docs | Obtain the adapter and verify on the target hardware; complete authorized cluster acceptance. | Reproducible clean-checkout steps for tests, Compose, model setup, Kubernetes, and evaluation, with verified and pending steps distinguished. | **High** | **Medium** |
 | Clarify evaluation manifest and packet provenance | The authoritative manifest's preparation subobject still reports 95 pending labels while its final status/score report completion; the unlabelled root 20-query packet has a similar name to the authoritative nested file. | `eval/retrieval/source_derived/source-derived-review.manifest.json`, root source-derived packet, review guide | Review/approval; preserve frozen outputs. | Non-ambiguous artifact naming/status explanation, preferably in a new version or separate note. | **Medium** | **Small** |
 
 ### 5.6 Final submission and GitHub handoff
 
 | Task | Why / status | Files or components | Dependencies / blocker | Expected deliverable | Priority | Effort |
 |---|---|---|---|---|---|---|
-| Review and hand off the current worktree through a PR | At audit start, 27 paths were modified/untracked; the local feature branch is two commits ahead of `origin/main`, has no upstream feature branch, and GitHub returned no open PRs. The two branch-only commits are by one author; numerous later scorer/evaluation/report changes remain uncommitted. | Git branch/worktree; current modified and untracked files | Human review of scope and frozen evaluation artifacts; assignment deadline. | One reviewed, issue-linked PR with exact final artifacts; passing CI; no accidental omission of QLoRA/evaluation/report files. Do not commit/push as part of this audit. | **High** | **Medium** |
+| Review and hand off the current worktree through a PR | The handoff branch and retrieval branch are published, and the approved nested evaluation is preserved. No open PR exists. Three ambiguous root-level retrieval packets remain untracked and intentionally excluded from handoff. | Git branch/worktree; current modified and untracked files | Human review of scope and frozen evaluation artifacts; assignment deadline; decide whether the root packets should remain excluded. | One reviewed, issue-linked PR with exact final artifacts; passing CI; no accidental omission of QLoRA/evaluation/report files. | **High** | **Medium** |
 | Verify repository protections and capture required GitHub evidence | README/rubric require protected `main`, required checks, two-member review, a merge-conflict PR, and green/failing Actions evidence. Remote PR list is empty; branch-protection state and conflict screenshot are not evidenced here. | GitHub repository settings, PR history, screenshots | Repository owner access and both members. | Screenshots/links proving protection, reviewed PR, merge-conflict resolution, green and failing Actions runs. | **High** | **Small/Medium** |
 | Run Jenkins delivery and blocking-failure demonstration | `Jenkinsfile` defines test/build/push/deploy/smoke and rollback-on-failure, but no Jenkins run is recorded and there is no nightly evaluation stage in the file. Rubric requests green and failing Jenkins runs. | `Jenkinsfile`, Jenkins credentials/job, deploy scripts | Configured Jenkins agent, registry, authorized cluster credentials; no paid services. | Green delivery and deliberately failing evaluation/deploy run proving deployment stops/rolls back, with screenshots/logs. | **High** | **Large** |
 | Complete team sign-off and rehearsal | Contribution table remains pending; both members must sign and explain the full system. | `docs/contributions.md`, final report/demo | Both members' confirmation and availability. | Signed contribution table matching Git history and rehearsed demo covering the rubric. | **High** | **Small/Medium** |
@@ -283,9 +287,10 @@ multiple modules, an external environment, or human/team review.
    based Skeptic rejection from existing code alone.** The inspected manifests
    have no Job/CronJob; niche analysis uses rolling windows; ideation identifies
    itself as a deterministic baseline and does not remove defeated ideas.
-7. **Do not claim current CI/PR coverage for the local tree.** GitHub's latest
-   run #95 is historical and there is no open PR for this branch. Existing
-   uncommitted/untracked files need review and inclusion in the eventual PR.
+7. **Do not claim current CI/PR coverage for the handoff branch.** No open PR
+   or Actions run was found for it, and no live Jenkins run was found. The
+   three untracked root-level retrieval packets were deliberately excluded;
+   decide their disposition before creating the final PR.
 8. **Assignment deadline is not stated in the inspected PDFs or repository
    records.** The rubric deducts 10 marks for repository changes after the
    deadline. Confirm the deadline before further edits/commits; do not
@@ -352,11 +357,12 @@ multiple modules, an external environment, or human/team review.
 
 ## 9. Exact verification commands
 
-Run these from the repository root in the appropriate environment. The local
-test, lint, UI, Compose-config, and acceptance-smoke commands below passed in
-the current worktree on 2026-12-09. They are local evidence, not CI or release
-evidence. The remaining commands are acceptance steps, **not claims that they
-have all been run**.
+Run these from the repository root in the appropriate environment. The test,
+lint, UI, Compose-config, and acceptance-smoke commands below passed in clean
+clones of the published handoff branch on 2026-12-09; the latest tip adds only
+documentation changes. They are local evidence, not CI or release evidence.
+The remaining commands are acceptance steps, **not claims that they have all
+been run**.
 
 ### Local tests and configuration
 
@@ -441,8 +447,9 @@ git diff --check
 git --no-pager log --oneline origin/main..HEAD
 ```
 
-Do not commit, push, rewrite history, or alter the frozen evaluation as part
-of this audit.
+The original audit was read-only. Subsequent handoff documentation was pushed
+at the user's request; the frozen evaluation remains unchanged. Do not include
+the untracked root-level retrieval packets in a future release without review.
 
 ## 10. Final assessment and next three tasks
 
@@ -467,21 +474,23 @@ and Jenkins evidence, and obtain both members' submission sign-off.
 ## Transfer verification update — 2026-12-09
 
 The source-derived evaluation branch is published at
-`890097f0387598a4806f1e585bc6646b0cd7b931`; the clean-clone-tested handoff
-revision is `687dbfeef393ed4a68e1f68b4fc6c336de85487d`. A fresh GitHub clone
-of that handoff revision passed 292 Python tests, repository-wide Ruff, 9 UI
-tests, Compose configuration validation, and the heuristic-mode Compose
-smoke. The smoke waited for gateway health, completed profile save,
+`890097f0387598a4806f1e585bc6646b0cd7b931`. Fresh handoff clones at
+`687dbfe` and `9504992` passed 292 Python tests, Ruff, 9 UI tests, and Compose
+configuration validation; the isolated heuristic-mode Compose smoke passed
+at `687dbfe` after gateway health. The smoke completed profile save,
 five-result Discover, repeatable six-dimension Validate with a deterministic
-verdict, and trace retrieval. A documentation-only follow-up records these
-results; use the current remote branch ref for the latest handoff commit.
+verdict, and trace retrieval. A fresh clone of handoff tip `9ae4eac` was clean;
+subsequent handoff commits changed documentation only. Use the remote branch
+ref for the current tip.
 
 This confirms the repository handoff, not full project completion. The
 official adapter and raw training/evaluation run artifacts are still absent
 locally and remotely; the QLoRA branch contains its evidence documentation but
 no adapter or run directory. The clean-clone smoke therefore used the
-heuristic scorer. Current Kubernetes/Jenkins evidence, hosted-model
-comparison, verdict calibration, final submission artifacts, and team
-sign-offs remain outstanding. See
+heuristic scorer. A read-only inventory found a mismatched Kubernetes workload
+and no metrics API; no target-cluster rollout or policy test was attempted.
+There is no current Jenkins run or GitHub Actions run for the handoff branch.
+Hosted-model comparison, verdict calibration, final submission artifacts,
+and team sign-offs remain outstanding. See
 [`LAPTOP_HANDOFF.md`](./LAPTOP_HANDOFF.md) for the exact clone and setup
 instructions.
