@@ -105,7 +105,8 @@ successful latest run for PR #67 is
 [run 95](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/actions/runs/47683953590).
 A failed platform PR check is
 [run 62](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/actions/runs/47536631570).
-The latest CI run predates the unpushed changes in this working tree.
+The latest recorded CI run predates the published handoff branch. The handoff
+branch has local test evidence but no new GitHub Actions run recorded yet.
 
 ## 6. Deployment and operational evidence
 

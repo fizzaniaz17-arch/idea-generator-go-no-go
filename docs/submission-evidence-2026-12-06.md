@@ -27,9 +27,9 @@ PR #67 was merged on 2026-12-06 as merge commit
 `76e791f69a870ee09e7c0942f01fc5a7f5da3c6e`. Its Python test job, ten Docker
 builds, and SonarCloud check passed on PR head `e06f264`. The details below
 about the original pilot limitations remain applicable. The current local
-working tree includes further scorer-runtime integration, the completed
-source-derived review artifacts, and draft handoff reports; none is part of
-that merged PR or covered by its CI.
+published `handoff/hamza-laptop-demo` branch contains further scorer-runtime
+integration, the completed source-derived review artifacts, and handoff
+reports. These changes are not part of PR #67 or covered by its CI.
 
 ## Pipeline
 

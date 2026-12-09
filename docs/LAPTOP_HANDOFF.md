@@ -1,26 +1,25 @@
 # Hamza's Laptop Handoff
 
-**Status: transfer blocked; not demo-ready.** This document records the current
-repository and laptop findings. The source-derived branch and this handoff
-branch are local-only because the GitHub push was rejected with HTTP 403. The
-official QLoRA training branch is already on GitHub, but the trained adapter
-artifact is not available locally or remotely. Do not rely on the clone
-command below until an authorized collaborator publishes the branches and
-confirms their commit IDs.
+**Status: branches published and clean-clone verified; model-backed demo still
+blocked.** The source-derived and handoff branches are now on GitHub. A clean
+clone of `handoff/hamza-laptop-demo` at
+`50aa0fe5c49f13c24239072d916d97e8181c2140` passed the local checks and
+heuristic-mode Compose smoke described below. The official QLoRA training
+branch is preserved, but its trained adapter artifact is not available
+locally or remotely. This does not verify the demo on Hamza's laptop.
 
 ## Branches and transfer status
 
-| Purpose | Branch | Current revision | Status |
+| Purpose | Branch | Verified revision | Status |
 |---|---|---|---|
-| Frozen source-derived retrieval evaluation | `feature/source-derived-retrieval-evaluation` | `890097f0387598a4806f1e585bc6646b0cd7b931` | Local-only; three commits ahead of `origin/main`, including the approved review and stored analysis. |
-| Laptop/demo integration candidate | `handoff/hamza-laptop-demo` | Check `git rev-parse HEAD` after its final local commit. | Local-only; contains the retrieval branch as its base and pending integration/documentation changes. |
+| Frozen source-derived retrieval evaluation | `feature/source-derived-retrieval-evaluation` | `890097f0387598a4806f1e585bc6646b0cd7b931` | Published on GitHub; includes the approved review and stored analysis. |
+| Laptop/demo integration candidate | `handoff/hamza-laptop-demo` | `50aa0fe5c49f13c24239072d916d97e8181c2140` (clean-clone-tested revision) | Published on GitHub; a documentation-only follow-up records the verification. Check the remote ref for the latest tip. |
 | Official QLoRA training work | `experiment/official-qlora-2026-12-06` | `e06f2646282fb8a66e3e3dc3160549a1d7cd69ae` | Present on GitHub and preserved; the training evidence was merged into `main` at `76e791f69a870ee09e7c0942f01fc5a7f5da3c6e`. |
 
-The attempted push of the source-derived branch was rejected by GitHub with
-HTTP 403. No remote branch or commit was changed. An account with repository
-write permission must publish the local branches before Hamza can clone them.
-Do not force-push or merge the handoff branch into `main` as part of this
-transfer.
+The two GitHub refs were verified against the local branch hashes. The QLoRA
+branch and `main` were not rewritten or merged as part of this handoff. The
+clean-clone-tested revision above predates this documentation status refresh;
+use the current `handoff/hamza-laptop-demo` branch head when cloning.
 
 Three untracked root-level retrieval packet files are intentionally excluded
 from the handoff because the nested `eval/retrieval/source_derived/` files are
@@ -33,7 +32,7 @@ the authoritative frozen evaluation:
 They remain unchanged in the local worktree. Ignored local caches, `node_modules`,
 and `idea_validator.db` are also not part of the transfer.
 
-After an authorized push, the intended clone command is:
+The intended clone command is:
 
 ```powershell
 git clone --branch handoff/hamza-laptop-demo --single-branch https://github.com/fizzaniaz17-arch/idea-generator-go-no-go.git
@@ -41,9 +40,14 @@ Set-Location idea-generator-go-no-go
 git rev-parse HEAD
 ```
 
-Compare the printed hash with the handoff commit recorded in the transfer
-message from the authorized publisher. The command is not usable until that
-branch is visible on GitHub.
+Confirm the branch and exact current commit with:
+
+```powershell
+git ls-remote origin refs/heads/handoff/hamza-laptop-demo
+git rev-parse HEAD
+```
+
+The printed hashes should match.
 
 ## Laptop and software
 
@@ -166,7 +170,7 @@ CUDA acceleration.
 
 ## Demo and verification sequence
 
-Once the branch is published and cloned:
+After cloning the published branch:
 
 1. Follow the environment and Compose startup steps above.
 2. Confirm the gateway and scorer are healthy with `docker compose ps`.
@@ -186,16 +190,19 @@ Once the branch is published and cloned:
    docker compose --env-file .env.example config --quiet
    ```
 
-The Compose smoke was successful in the current worktree with the heuristic
-scorer. A clean clone of the final remote handoff branch has **not** been
-verified because GitHub rejected the push. Consequently, this is not evidence
-that Hamza's laptop is ready for the demo.
+The clean-clone verification passed at commit
+`50aa0fe5c49f13c24239072d916d97e8181c2140`: 292 Python tests, Ruff, 9 UI
+tests, Compose configuration validation, and an isolated Compose build/smoke.
+The smoke saved a profile, returned five Discover ideas, returned identical
+six-dimension Validate scores and `INSUFFICIENT_EVIDENCE` on repeat, and
+retrieved the run trace. It used the heuristic scorer. This verifies the
+published repository checkout, not the missing QLoRA artifact or Hamza's
+hardware.
 
 ## Troubleshooting
 
-- **Branch not found during clone:** an authorized repository collaborator
-  must push `feature/source-derived-retrieval-evaluation` and
-  `handoff/hamza-laptop-demo` first.
+- **Branch not found during clone:** confirm the exact branch spelling and
+  visibility with `git ls-remote --heads origin`.
 - **Docker command cannot connect:** start Docker Desktop and ensure its Linux
   container engine is running.
 - **Port already allocated:** stop the process using port 8000 (and the
