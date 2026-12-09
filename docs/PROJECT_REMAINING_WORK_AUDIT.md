@@ -441,13 +441,13 @@ and Jenkins evidence, and obtain both members' submission sign-off.
 
 The source-derived evaluation branch is published at
 `890097f0387598a4806f1e585bc6646b0cd7b931`; the clean-clone-tested handoff
-revision is `50aa0fe5c49f13c24239072d916d97e8181c2140`. A fresh GitHub clone
+revision is `687dbfeef393ed4a68e1f68b4fc6c336de85487d`. A fresh GitHub clone
 of that handoff revision passed 292 Python tests, repository-wide Ruff, 9 UI
 tests, Compose configuration validation, and the heuristic-mode Compose
-smoke. The smoke completed profile save, five-result Discover, repeatable
-six-dimension Validate with a deterministic verdict, and trace retrieval. A
-documentation-only follow-up records these results; use the current remote
-branch ref for the latest handoff commit.
+smoke. The smoke waited for gateway health, completed profile save,
+five-result Discover, repeatable six-dimension Validate with a deterministic
+verdict, and trace retrieval. A documentation-only follow-up records these
+results; use the current remote branch ref for the latest handoff commit.
 
 This confirms the repository handoff, not full project completion. The
 official adapter and raw training/evaluation run artifacts are still absent

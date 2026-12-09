@@ -3,7 +3,7 @@
 **Status: branches published and clean-clone verified; model-backed demo still
 blocked.** The source-derived and handoff branches are now on GitHub. A clean
 clone of `handoff/hamza-laptop-demo` at
-`50aa0fe5c49f13c24239072d916d97e8181c2140` passed the local checks and
+`687dbfeef393ed4a68e1f68b4fc6c336de85487d` passed the local checks and
 heuristic-mode Compose smoke described below. The official QLoRA training
 branch is preserved, but its trained adapter artifact is not available
 locally or remotely. This does not verify the demo on Hamza's laptop.
@@ -13,7 +13,7 @@ locally or remotely. This does not verify the demo on Hamza's laptop.
 | Purpose | Branch | Verified revision | Status |
 |---|---|---|---|
 | Frozen source-derived retrieval evaluation | `feature/source-derived-retrieval-evaluation` | `890097f0387598a4806f1e585bc6646b0cd7b931` | Published on GitHub; includes the approved review and stored analysis. |
-| Laptop/demo integration candidate | `handoff/hamza-laptop-demo` | `50aa0fe5c49f13c24239072d916d97e8181c2140` (clean-clone-tested revision) | Published on GitHub; a documentation-only follow-up records the verification. Check the remote ref for the latest tip. |
+| Laptop/demo integration candidate | `handoff/hamza-laptop-demo` | `687dbfeef393ed4a68e1f68b4fc6c336de85487d` (clean-clone-tested revision) | Published on GitHub; this revision passed the clean-clone checks below. Check the remote ref for later documentation-only updates. |
 | Official QLoRA training work | `experiment/official-qlora-2026-12-06` | `e06f2646282fb8a66e3e3dc3160549a1d7cd69ae` | Present on GitHub and preserved; the training evidence was merged into `main` at `76e791f69a870ee09e7c0942f01fc5a7f5da3c6e`. |
 
 The two GitHub refs were verified against the local branch hashes. The QLoRA
@@ -191,13 +191,13 @@ After cloning the published branch:
    ```
 
 The clean-clone verification passed at commit
-`50aa0fe5c49f13c24239072d916d97e8181c2140`: 292 Python tests, Ruff, 9 UI
+`687dbfeef393ed4a68e1f68b4fc6c336de85487d`: 292 Python tests, Ruff, 9 UI
 tests, Compose configuration validation, and an isolated Compose build/smoke.
-The smoke saved a profile, returned five Discover ideas, returned identical
-six-dimension Validate scores and `INSUFFICIENT_EVIDENCE` on repeat, and
-retrieved the run trace. It used the heuristic scorer. This verifies the
-published repository checkout, not the missing QLoRA artifact or Hamza's
-hardware.
+The smoke waited for gateway health, saved a profile, returned five Discover
+ideas, returned identical six-dimension Validate scores and
+`INSUFFICIENT_EVIDENCE` on repeat, and retrieved the run trace. It used the
+heuristic scorer. This verifies the published repository checkout, not the
+missing QLoRA artifact or Hamza's hardware.
 
 ## Troubleshooting
 
