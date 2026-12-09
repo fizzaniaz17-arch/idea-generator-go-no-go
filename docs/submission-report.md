@@ -1,7 +1,7 @@
 # Idea Generator with Go / No-Go
 
 **Submission report — 2026-12-09 (unsigned sign-off draft)**<br>
-**Status: NOT READY FOR FINAL SIGN-OFF.** The 24 verdict-calibration scenarios have explicit human approvals recorded, and official calibration validation passes on `review/verdict-calibration-all-24-approvals` at `854b4c39fbad47b34f7b0115ee9410b97aaca181`. This approval branch is not yet merged into `main`. Live Jenkins evidence and genuine PDF signatures are still pending; neither may be fabricated.
+**Status: DEMO REHEARSAL READY; NOT READY FOR FINAL SIGN-OFF.** All 24 verdict-calibration approvals and their official validation are included in `main` through PR #73, merged as `a406d671fe2c1d3f7e4a4ba25a79dae6b37c172e`. Live Jenkins evidence and genuine PDF signatures are still pending; neither may be fabricated. The local Compose demo path passed again on 2026-12-09.
 
 Official RTX 5060 QLoRA training/3-way evaluation, two retained UI screenshots, historical isolated Minikube (`friend-k8s`) verification, and team contribution approvals are documented. Fizza Fatima and Hamza Ahmad confirmed their contributions and joint final-review approval on 2026-12-05. The team approval record is not a cryptographic signature.
 
@@ -78,10 +78,12 @@ Local checks run on 2026-12-09 (branch `feat/complete-gpu-qlora-and-gaps`):
 - UI evidence: two retained screenshots, [`idea-generator-home.png`](./idea-generator-home.png) and [`idea-generator-validation.png`](./idea-generator-validation.png); latest quick-navigation and responsive behavior are covered by the 10 passing browser tests above.
 - Kubernetes (`friend-k8s` Minikube + Calico CNI + `metrics-server`, documented in [`k8s-verification-evidence-2026-12-09.md`](./k8s-verification-evidence-2026-12-09.md)): 10/10 pod readiness probes passed, Calico NetworkPolicy denied `gateway` egress and allowed `tools` egress to `api.github.com:443`, `retrieval-verdict-eval` Job completed (`1/1`), `ingestion-schedule` CronJob created, live `kubectl top` + HPA CPU targets observed (`gateway 3%/70%`, `scorer 2%/70%`, `verdict 2%/70%`), and controlled `gateway` rollout + `kubectl rollout undo` restored `v1.0.0`.
 
-PR #68 through PR #71 are merged to `main`. PR #69 and PR #70 passed the
+PR #68 through PR #73 are merged to `main`. PR #69 and PR #70 passed the
 `test`, 10 Docker image builds, and SonarCloud checks; PR #71 passed its test
-and 10 Docker image checks. PR #71 merge commit is
-`8b62a129842e0aaa975026751188825ad13a4659`.
+and 10 Docker image checks. PR #73 passed its `test`, 10 Docker image checks,
+and SonarCloud analysis before merge. PR #73 merge commit is
+`a406d671fe2c1d3f7e4a4ba25a79dae6b37c172e`. These GitHub checks are not
+Jenkins execution evidence.
 
 ## 6. Deployment and operational evidence
 
@@ -117,8 +119,9 @@ their recorded approval is available in
 [`contributions.md`](./contributions.md). Rehearse the final demo and preserve
 the approved report with the final submission package.
 
-## 8. Required completion before final submission
+## 8. Remaining requirements before final submission
 
-1. Review and merge the calibration changes from `review/verdict-calibration-all-24-approvals` (included in the current feature branch) into `main`; the approvals and official result are not yet integrated into `main`.
-2. Run the Jenkins pipeline on the actual Jenkins service and preserve its genuine console log or screenshot. No Jenkins URL or credentials are configured in this workspace, and no live Jenkins run is claimed.
-3. Obtain genuine signatures from the team members and then replace this unsigned sign-off draft with the signed final PDF. The recorded team approval is not itself a signature; signature fields must remain blank until the people sign.
+1. Run the Jenkins pipeline on the actual authorized Jenkins service and preserve its genuine console log or screenshots. No Jenkins URL or credentials are configured in this workspace, and no live Jenkins run is claimed. The Jenkinsfile also requires an agent with registry access, `IMAGE_PREFIX`, and authorized Kubernetes deployment credentials. GitHub Actions results do not substitute for this evidence.
+2. Obtain genuine signatures from Fizza Fatima and Hamza Ahmad, then replace the unsigned PDF draft with a signed final PDF. Their recorded team approval is not itself a signature; signature fields must remain blank until they sign.
+
+The application is ready for demo rehearsal based on the local Compose smoke described above. Demo readiness does not resolve either sign-off requirement.
