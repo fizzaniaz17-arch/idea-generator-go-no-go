@@ -12,6 +12,7 @@ RUN useradd --uid 10001 --create-home app
 WORKDIR /app
 COPY --from=build /install /usr/local
 COPY --chown=10001:10001 services ./services
+COPY --chown=10001:10001 rubrics ./rubrics
 COPY --chown=10001:10001 jobs/finetune/modeling.py ./jobs/finetune/modeling.py
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 APP_ENV=production
 USER 10001:10001

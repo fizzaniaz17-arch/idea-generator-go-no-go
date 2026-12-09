@@ -13,6 +13,12 @@ pipeline {
         sh 'python -m pytest -q'
       }
     }
+    stage('Retrieval & Evaluation Gate') {
+      steps {
+        sh 'python -m eval.retrieval.validate_review --csv eval/retrieval/source_derived/source-derived-review.csv'
+        sh 'python -m eval.retrieval.evaluate --cards eval/retrieval/cards.json --queries eval/retrieval/queries.jsonl'
+      }
+    }
     stage('Build') {
       steps {
         sh 'sh scripts/build_images.sh "$TAG"'

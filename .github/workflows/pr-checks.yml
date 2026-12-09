@@ -17,6 +17,11 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: python -m pytest -q
+      - name: Retrieval & Manifest Gate
+        run: |
+          python -m eval.retrieval.validate_review --csv eval/retrieval/source_derived/source-derived-review.csv
+          python -m eval.retrieval.evaluate --cards eval/retrieval/cards.json --queries eval/retrieval/queries.jsonl
+          python -m pytest -q tests/test_platform_manifests.py
   docker:
     runs-on: ubuntu-latest
     strategy:

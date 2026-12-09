@@ -2,7 +2,15 @@
 
 This plan divides implementation work across two students while keeping one person aware of the complete system.
 
-## Current status summary (2026-12-09)
+## Current status summary (2026-12-09 — updated on `feat/complete-gpu-qlora-and-gaps`)
+
+- Remaining code gaps implemented and verified: M3 `services/orchestrator` state machine/retries/budget/replay; M7 monthly niche trends (`rising`/`flat`/`saturated`); M8 evidence-operative Skeptic; M10 retry-once + `HostedFallbackScorer`; M11 verdict calibration script + 24-row draft set (`human_reviewed: false`); M4/M13/M14 K8s `CronJob`/`Job` manifests and CI/Jenkins evaluation gates.
+- Verified suite: **328 Python tests**, **9 UI tests**, **Ruff**, retrieval gates (`validate_review` 19/95, fixture `Recall@5=1.0`), and all **10 Docker image builds**.
+- RTX 5060 QLoRA training and 3-way evaluation (`TinyLlama-1.1B` base vs QLoRA vs local Ollama `qwen2.5:7b`) completed and documented in `docs/submission-evidence-2026-12-09.md`; adapter staged gitignored in `models/adapter/`.
+- Live QLoRA-backed Docker Compose smoke (`scripts/smoke_compose.py`), 6 Playwright UI screenshots (`docs/screenshots/`), and isolated `friend-k8s` Minikube verification (10/10 ready, Calico NetworkPolicy allow/deny, `metrics-server`/HPA CPU targets, evaluation Job, and gateway rollout/rollback in `docs/k8s-verification-evidence-2026-12-09.md`) all passed.
+- Still pending for the team: reviewing/approving `eval/verdict-calibration-draft.jsonl`, GitHub PR/CI + Jenkins live runs, signing `docs/contributions.md`, and exporting the final ≤10-page PDF.
+
+### Previous status snapshot (2026-12-09)
 
 - Member 2 PRs [#34](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/34), [#36](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/36), [#38](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/38), [#40](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/40), and [#56](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/56) are merged. Fine-tuning safeguards and QLoRA evaluation updates are also merged through [#64](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/64), [#66](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/66), and [#67](https://github.com/fizzaniaz17-arch/idea-generator-go-no-go/pull/67).
 - Current local validation on 2026-12-09: 286 Python tests passed (one existing deprecation warning), Ruff passed, 9 UI tests passed, and the scorer Docker image built and imported in heuristic mode. A full isolated Compose smoke also passed: all 11 services became healthy, readiness endpoints returned 200, Discover returned five ideas, and repeated identical Validate requests returned the same scores and verdict using `heuristic-scorer@v1`. The post-fix platform-manifest suite passes (7 tests), and Compose configuration validation passes.

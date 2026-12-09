@@ -177,3 +177,91 @@ def test_network_policy_defaults_to_deny_and_limits_public_egress_to_tools() -> 
         )
     }
     assert external_policy_names == {"allow-tools-public-https"}
+
+
+def _assert_hardened_batch_pod(
+    pod_spec: dict[str, Any],
+    *,
+    expected_image: str,
+    expected_restart_policy: str,
+) -> dict[str, Any]:
+    assert pod_spec["automountServiceAccountToken"] is False
+    assert pod_spec["restartPolicy"] == expected_restart_policy
+    assert pod_spec["securityContext"]["runAsNonRoot"] is True
+    assert pod_spec["securityContext"]["runAsUser"] == 10001
+
+    container = pod_spec["containers"][0]
+    assert container["image"] == expected_image
+    assert container["securityContext"]["allowPrivilegeEscalation"] is False
+    assert container["securityContext"]["capabilities"]["drop"] == ["ALL"]
+    assert {"requests", "limits"} <= container["resources"].keys()
+    for bound in ("requests", "limits"):
+        assert {"cpu", "memory", "ephemeral-storage"} <= container["resources"][bound].keys()
+
+    for env_entry in container.get("env", []):
+        name = env_entry["name"].upper()
+        if any(marker in name for marker in ("TOKEN", "PASSWORD", "SECRET", "KEY")):
+            assert "value" not in env_entry
+            assert "secretKeyRef" in env_entry["valueFrom"]
+
+    return container
+
+
+def test_ingestion_cronjob_manifest_is_hardened_and_scheduled() -> None:
+    cronjobs = {
+        resource["metadata"]["name"]: resource
+        for resource in load_kubernetes_resources()
+        if resource["kind"] == "CronJob"
+    }
+    cronjob = cronjobs["ingestion-schedule"]
+    assert cronjob["metadata"]["namespace"] == "idea-validator"
+    spec = cronjob["spec"]
+    assert spec["schedule"] == "0 2 * * *"
+    assert spec["concurrencyPolicy"] == "Forbid"
+    assert spec["successfulJobsHistoryLimit"] == 3
+    assert spec["failedJobsHistoryLimit"] == 3
+
+    container = _assert_hardened_batch_pod(
+        spec["jobTemplate"]["spec"]["template"]["spec"],
+        expected_image="idea-validator/tools:v1.0.0",
+        expected_restart_policy="OnFailure",
+    )
+    assert "jobs.ingestion.collect_snapshot" in container["command"]
+    assert "--output" in container["command"]
+    assert {"configMapRef": {"name": "app-config"}} in container["envFrom"]
+
+    ph_env = next(
+        entry
+        for entry in container["env"]
+        if entry["name"] == "PRODUCTHUNT_ACCESS_TOKEN"
+    )
+    assert ph_env["valueFrom"]["secretKeyRef"]["name"] == "producthunt-credentials"
+    assert ph_env["valueFrom"]["secretKeyRef"]["optional"] is True
+
+
+def test_evaluation_job_manifest_is_hardened_and_runs_retrieval_gate() -> None:
+    jobs = {
+        resource["metadata"]["name"]: resource
+        for resource in load_kubernetes_resources()
+        if resource["kind"] == "Job"
+    }
+    job = jobs["retrieval-verdict-eval"]
+    assert job["metadata"]["namespace"] == "idea-validator"
+    spec = job["spec"]
+    assert spec["backoffLimit"] == 1
+
+    container = _assert_hardened_batch_pod(
+        spec["template"]["spec"],
+        expected_image="idea-validator/kb:v1.0.0",
+        expected_restart_policy="Never",
+    )
+    assert container["command"] == [
+        "python",
+        "-m",
+        "eval.retrieval.evaluate",
+        "--cards",
+        "eval/retrieval/cards.json",
+        "--queries",
+        "eval/retrieval/queries.jsonl",
+    ]
+    assert {"configMapRef": {"name": "app-config"}} in container["envFrom"]

@@ -1,11 +1,8 @@
 # Idea Generator with Go / No-Go
 
-**Submission report draft — 2026-12-09**<br>
-**Status: not final.** Live adapter inference, current target-cluster evidence,
-and team sign-offs are still pending. An isolated local Compose smoke passed
-with the heuristic scorer; it does not verify QLoRA deployment.
-This draft deliberately distinguishes implementation and historical results
-from checks that were not run in the current environment.
+**Submission report draft — 2026-12-09 (updated after GPU QLoRA, K8s & module completion)**<br>
+**Status: technical deliverables verified locally; team review, GitHub/Jenkins runs, and PDF export pending.**
+Official RTX 5060 QLoRA training/3-way evaluation, live QLoRA-backed Compose smoke, 6 UI screenshots, and isolated Minikube (`friend-k8s`) verification are complete on branch `feat/complete-gpu-qlora-and-gaps`. Team sign-offs, human review of the draft verdict calibration set, GitHub PR/Actions checks on this branch, and live Jenkins runs remain pending.
 
 ## 1. Project overview
 
@@ -61,44 +58,21 @@ frozen-set evaluation.
 
 ## 4. Scoring model and verdict
 
-The scorer dataset contains 384 synthetic records for 64 idea scenarios. Its
-fixed idea-level split has 306 training records and 78 held-out records; all 78
-held-out labels were reviewed, with no idea leakage. Official QLoRA training
-and a base-model comparison are recorded in
-[`submission-evidence-2026-12-06.md`](./submission-evidence-2026-12-06.md).
+The scorer dataset contains 384 synthetic records for 64 idea scenarios. Its fixed idea-level split has 306 training records and 78 held-out records; all 78 held-out labels were reviewed, with no idea leakage. Official RTX 5060 QLoRA training and a 3-way comparison are recorded in [`submission-evidence-2026-12-09.md`](./submission-evidence-2026-12-09.md) (superseding the earlier December 6 run whose adapter files were absent from the checkout).
 
-On those 78 reviewed synthetic examples, valid JSON increased from 18/78 for
-the base model to 76/78 for the fine-tuned model. The reported fine-tuned MAE
-of 0.0000 is conditional on those 76 valid outputs, not all 78. The small
-synthetic evaluation set does not establish real-world generalization. A
-hosted-model comparison has not been run.
+On those 78 reviewed synthetic examples, valid JSON increased from 17/78 (21.79%) for base `TinyLlama-1.1B` to 76/78 (97.44%) for the RTX 5060 QLoRA adapter (conditional MAE `0.0000` on the 76 valid outputs, 100.00% evidence-ID precision), compared against 73/78 (93.59%) valid JSON and MAE `0.6644` for the larger open-model reference `qwen2.5:7b` run locally via Ollama's OpenAI-compatible API (`cost_per_score_usd: null`). Two explicit `demand_pain` non-improvement failure cases are documented where 6 evidence IDs exhausted `max_new_tokens=128` before closing JSON. The small synthetic evaluation set does not establish real-world generalization.
 
-The final verdict remains deterministic. An optional scorer runtime now checks
-the official training mode, pinned base revision, and adapter hash, and the
-gateway forwards idea/profile context and verified evidence text. The adapter
-artifact is not present in this checkout, so no application-level model
-inference or deployment is claimed. The default scorer remains the heuristic
-backend until the artifact is supplied and a live run is verified.
+The final verdict remains deterministic (`services/verdict/src/engine.py`). The scorer runtime supports retry-once on malformed output plus a configurable OpenAI-compatible fallback (`HostedFallbackScorer`), and enforces official training mode, pinned base revision, rubric version, and adapter SHA-256 verification. The trained adapter is staged locally (gitignored) in `models/adapter/` and verified end-to-end with `gateway` (`tinyllama-qlora@fe8a4ea1ffed`). For M11 calibration, [`jobs/evaluation/evaluate_verdict.py`](../jobs/evaluation/evaluate_verdict.py) and a 24-row **draft** dataset [`eval/verdict-calibration-draft.jsonl`](../eval/verdict-calibration-draft.jsonl) (`human_reviewed: false`) were added for team review.
 
 ## 5. Verification
 
-Local checks run on 2026-12-09:
+Local checks run on 2026-12-09 (branch `feat/complete-gpu-qlora-and-gaps`):
 
-- Python: 292 tests passed; one existing Starlette deprecation warning.
-- Ruff: passed.
-- Browser/UI: 9 tests passed.
-- Docker Compose configuration validation: passed.
-- Scorer Docker image: built and imported in heuristic mode. This did not load
-  the QLoRA adapter or test the full multi-service stack.
-- Isolated Compose acceptance smoke: all seven required services became
-  healthy; profile save succeeded, Discover returned five ideas, repeated
-  Validate requests returned identical six-dimension scores and the
-  `INSUFFICIENT_EVIDENCE` verdict, and the run trace was available. This used
-  `heuristic-scorer@v1`, not the QLoRA adapter.
-- After the Compose smoke exposed missing gateway ideation-service
-  configuration, `IDEATION_URL` was added to Compose, `.env.example`, and the
-  Kubernetes application ConfigMap. The targeted manifest suite passes
-  (7 tests), and Compose configuration validation passes.
+- Python: **328 tests passed** (including M3 orchestrator state machine/retries/budget/replay, M7 monthly niche trends, M8 operative Skeptic, M10 retry + hosted fallback, M11 verdict calibration guard, and K8s manifest tests); Ruff passed; 9 UI tests passed.
+- Retrieval gates: `validate_review` passed (19 queries / 95 labels); `eval.retrieval.evaluate` passed (`Recall@5=1.0`, `MRR@5=1.0` on the 20-query fixture).
+- Docker & Compose: all 10 service images built (`idea-validator/<service>:v1.0.0`), Compose configuration validation passed, and `scripts/smoke_compose.py` passed end-to-end against the live RTX 5060 QLoRA scorer (`UPSTREAM_TIMEOUT_SECONDS=45`).
+- UI Screenshots: 6 end-to-end screenshots captured via Playwright in [`docs/screenshots/`](./screenshots/).
+- Kubernetes (`friend-k8s` Minikube + Calico CNI + `metrics-server`, documented in [`k8s-verification-evidence-2026-12-09.md`](./k8s-verification-evidence-2026-12-09.md)): 10/10 pod readiness probes passed, Calico NetworkPolicy denied `gateway` egress and allowed `tools` egress to `api.github.com:443`, `retrieval-verdict-eval` Job completed (`1/1`), `ingestion-schedule` CronJob created, live `kubectl top` + HPA CPU targets observed (`gateway 3%/70%`, `scorer 2%/70%`, `verdict 2%/70%`), and controlled `gateway` rollout + `kubectl rollout undo` restored `v1.0.0`.
 
 GitHub Actions has both successful and failed historical PR checks. The
 successful latest run for PR #67 is
@@ -140,13 +114,6 @@ demo, and approve this report before submission.
 
 ## 8. Required completion before final submission
 
-1. Provide the official adapter and verify an integrated, evidence-cited
-   Discover/Validate workflow while retaining deterministic verdict behavior.
-2. Obtain access to the intended Kubernetes staging context and capture
-   current readiness, NetworkPolicy, rollout/rollback, and metrics evidence;
-   also capture Jenkins runs. The local heuristic-mode Compose smoke is
-   complete, but does not replace these checks.
-3. Complete any required hosted-model comparison only with an approved,
-   no-cost method.
-4. Capture the remaining required UI screenshots, confirm the contribution
-   table, and obtain team approval for the final report.
+1. Team members review and approve `eval/verdict-calibration-draft.jsonl` (marking `human_reviewed: true` after verifying labels) and run `python -m jobs.evaluation.evaluate_verdict --official`.
+2. Decide whether the frozen 19-query source-derived retrieval set needs a 20th approved query in a separate versioned run (do not alter `eval/retrieval/source_derived/`).
+3. Open/review PR on GitHub so `pr-checks.yml` runs on the updated branch, capture live Jenkins run, sign `docs/contributions.md`, and export the final ≤10-page PDF report.

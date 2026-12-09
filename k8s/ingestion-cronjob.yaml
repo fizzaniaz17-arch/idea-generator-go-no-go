@@ -1,0 +1,73 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ingestion-schedule
+  namespace: idea-validator
+  labels:
+    app: ingestion-schedule
+    app.kubernetes.io/part-of: idea-validator
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: ingestion-schedule
+            app.kubernetes.io/part-of: idea-validator
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: ingestion-schedule
+              image: idea-validator/tools:v1.0.0
+              imagePullPolicy: IfNotPresent
+              command:
+                - python
+                - -m
+                - jobs.ingestion.collect_snapshot
+                - --m5-url
+                - http://tools:8000
+                - --output
+                - /tmp/cards.snapshot.json
+                - --overwrite
+              envFrom:
+                - configMapRef:
+                    name: app-config
+              env:
+                - name: PRODUCTHUNT_ACCESS_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: producthunt-credentials
+                      key: access-token
+                      optional: true
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                  ephemeral-storage: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+                  ephemeral-storage: 512Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+          volumes:
+            - name: tmp
+              emptyDir: {}

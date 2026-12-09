@@ -8,6 +8,7 @@ RUN useradd --uid 10001 --create-home app
 WORKDIR /app
 COPY --from=build /install /usr/local
 COPY --chown=10001:10001 services ./services
+COPY --chown=10001:10001 jobs/ingestion ./jobs/ingestion
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 APP_ENV=production
 USER 10001:10001
 EXPOSE 8000

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -111,6 +111,79 @@ def test_single_window_does_not_claim_a_trend():
 
     assert report["trends"][0]["direction"] == "insufficient_history"
     assert report["trends"][0]["change_ratio"] is None
+    assert report["trends"][0]["trend_label"] == "insufficient_history"
+    assert report["trends"][0]["monthly_series"] == [
+        {"month": "2026-03", "card_count": 1}
+    ]
+    assert "insufficient_history" in report["trend_label_basis"]
+
+
+def test_monthly_series_groups_by_utc_month_and_sorts_ascending():
+    # 2026-01-31T22:00:00-05:00 converts to 2026-02-01T03:00:00Z -> 2026-02 in UTC.
+    utc_minus_5 = timezone(timedelta(hours=-5))
+    cards = [
+        _card("mar-1", "github", "2026-03-10T00:00:00", niche_tags=["education"]),
+        _card("jan-1", "hackernews", "2026-01-15T12:00:00", niche_tags=["education"]),
+        CardRecord(
+            id="feb-utc",
+            source_id="feb-utc",
+            name="Campus meal planner",
+            summary="Helps students plan affordable campus meals.",
+            problem="Affordable campus meal planning",
+            customer="University students",
+            niche_tags=["education"],
+            stage="prototype",
+            source="reddit",
+            url="https://example.test/feb-utc",
+            text="Campus meal planner",
+            fetched_at=datetime(2026, 1, 31, 22, 0, tzinfo=utc_minus_5),
+        ),
+        _card("mar-2", "producthunt", "2026-03-20T00:00:00", niche_tags=["education"]),
+    ]
+
+    report = niche_main.analyze({"niches": ["education"]}, cards=cards)
+
+    trend = report["trends"][0]
+    assert trend["monthly_series"] == [
+        {"month": "2026-01", "card_count": 1},
+        {"month": "2026-02", "card_count": 1},
+        {"month": "2026-03", "card_count": 2},
+    ]
+    assert trend["trend_label"] == "rising"
+
+
+def test_trend_label_classifies_rising_flat_and_saturated():
+    # education: 2 -> 3 (growth 0.50 > 0.20) => rising (even with 5 cards and share >= 0.35, growth > 0.10)
+    # finance: 2 -> 2 (growth 0.00, share < 0.35, card_count < 5) => flat
+    # developer-tools: 3 -> 3 (growth 0.00 <= 0.10, count=6 >= 5, share=6/15=0.40 >= 0.35) => saturated
+    cards = [
+        # education (5 cards, 2026-02: 2, 2026-03: 3)
+        _card("edu-1", "github", "2026-02-01T00:00:00", niche_tags=["education"]),
+        _card("edu-2", "hackernews", "2026-02-15T00:00:00", niche_tags=["education"]),
+        _card("edu-3", "github", "2026-03-01T00:00:00", niche_tags=["education"]),
+        _card("edu-4", "reddit", "2026-03-05T00:00:00", niche_tags=["education"]),
+        _card("edu-5", "producthunt", "2026-03-10T00:00:00", niche_tags=["education"]),
+        # finance (4 cards, 2026-02: 2, 2026-03: 2)
+        _card("fin-1", "github", "2026-02-02T00:00:00", niche_tags=["finance"]),
+        _card("fin-2", "hackernews", "2026-02-16T00:00:00", niche_tags=["finance"]),
+        _card("fin-3", "github", "2026-03-02T00:00:00", niche_tags=["finance"]),
+        _card("fin-4", "reddit", "2026-03-12T00:00:00", niche_tags=["finance"]),
+        # developer-tools (6 cards, 2026-02: 3, 2026-03: 3, share 6/15 = 0.40)
+        _card("dev-1", "github", "2026-02-03T00:00:00", niche_tags=["developer-tools"]),
+        _card("dev-2", "hackernews", "2026-02-10T00:00:00", niche_tags=["developer-tools"]),
+        _card("dev-3", "reddit", "2026-02-20T00:00:00", niche_tags=["developer-tools"]),
+        _card("dev-4", "github", "2026-03-03T00:00:00", niche_tags=["developer-tools"]),
+        _card("dev-5", "hackernews", "2026-03-11T00:00:00", niche_tags=["developer-tools"]),
+        _card("dev-6", "producthunt", "2026-03-21T00:00:00", niche_tags=["developer-tools"]),
+    ]
+
+    report = niche_main.analyze({}, cards=cards)
+    trends_by_niche = {item["niche"]: item for item in report["trends"]}
+
+    assert trends_by_niche["education"]["trend_label"] == "rising"
+    assert trends_by_niche["finance"]["trend_label"] == "flat"
+    assert trends_by_niche["developer-tools"]["trend_label"] == "saturated"
+    assert "saturated" in report["trend_label_basis"]
 
 
 def test_empty_snapshot_returns_explicit_empty_coverage(tmp_path):

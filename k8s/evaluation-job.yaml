@@ -1,0 +1,54 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: retrieval-verdict-eval
+  namespace: idea-validator
+  labels:
+    app: retrieval-verdict-eval
+    app.kubernetes.io/part-of: idea-validator
+spec:
+  backoffLimit: 1
+  template:
+    metadata:
+      labels:
+        app: retrieval-verdict-eval
+        app.kubernetes.io/part-of: idea-validator
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: retrieval-verdict-eval
+          image: idea-validator/kb:v1.0.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -m
+            - eval.retrieval.evaluate
+            - --cards
+            - eval/retrieval/cards.json
+            - --queries
+            - eval/retrieval/queries.jsonl
+          envFrom:
+            - configMapRef:
+                name: app-config
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+              ephemeral-storage: 64Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+              ephemeral-storage: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

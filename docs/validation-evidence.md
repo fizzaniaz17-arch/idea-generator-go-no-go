@@ -3,6 +3,10 @@
 Captured 2026-12-05. These results describe local validation only; they do not
 replace CI or human review.
 
+## Superseding RTX 5060 fine-tuning, Compose, and Kubernetes evidence (2026-12-09)
+
+See [`submission-evidence-2026-12-09.md`](./submission-evidence-2026-12-09.md) and [`k8s-verification-evidence-2026-12-09.md`](./k8s-verification-evidence-2026-12-09.md) for the latest verified RTX 5060 NF4 QLoRA training/3-way evaluation, live QLoRA Compose smoke + screenshots, and isolated `friend-k8s` Minikube verification (10/10 readiness, Calico NetworkPolicy allow/deny, `metrics-server` + HPA CPU targets, Evaluation Job, and gateway rollout/rollback).
+
 ## Superseding fine-tuning evidence (2026-12-06)
 
 The fine-tuning status below was captured before PR #63's reviewed annotations

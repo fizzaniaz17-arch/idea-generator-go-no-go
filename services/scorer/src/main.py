@@ -3,12 +3,18 @@ import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from services.scorer.src.model_backend import QLoRAScorer, load_configured_scorer
+from services.scorer.src.model_backend import (
+    HostedFallbackScorer,
+    ModelOutputError,
+    QLoRAScorer,
+    load_configured_fallback_scorer,
+    load_configured_scorer,
+)
 
 Dimension = Literal[
     "demand_pain",
@@ -172,7 +178,7 @@ ScoreResult = Annotated[
 class ScoringFailure(BaseModel):
     dimension: Dimension
     error_type: str
-    fallback: Literal["neutral"] = "neutral"
+    fallback: Literal["neutral", "hosted_failed"] = "neutral"
     message: str = "Scoring failed; a low-confidence neutral fallback was returned."
 
 
@@ -181,19 +187,25 @@ class ScoreBatch(BaseModel):
     parallel: bool = True
     model: str = MODEL_NAME
     failures: list[ScoringFailure] = Field(default_factory=list)
+    fallback_used: bool = False
 
 
 _model_runtime: QLoRAScorer | None = None
+_fallback_runtime: HostedFallbackScorer | None = None
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    global _model_runtime
+    global _model_runtime, _fallback_runtime
     _model_runtime = await asyncio.to_thread(load_configured_scorer)
+    _fallback_runtime = await asyncio.to_thread(load_configured_fallback_scorer)
     try:
         yield
     finally:
         _model_runtime = None
+        if _fallback_runtime is not None:
+            _fallback_runtime.close()
+        _fallback_runtime = None
 
 
 app = FastAPI(title="Scoring Model", lifespan=lifespan)
@@ -441,18 +453,78 @@ SCORE_MODELS = {
 }
 
 
-def score_dimension(
+class _HostedFallbackFailedError(RuntimeError):
+    def __init__(self, cause: Exception) -> None:
+        super().__init__(type(cause).__name__)
+        self.cause = cause
+
+
+def _score_with_model_and_fallback(
+    runtime: QLoRAScorer,
+    payload: ScoringContext,
+    dimension: Dimension,
+    *,
+    rubric_version: int,
+) -> tuple[dict[str, Any], str, bool]:
+    last_error: Exception | None = None
+    for attempt in range(2):
+        try:
+            prediction = runtime.score(
+                payload,
+                dimension,
+                rubric_version=rubric_version,
+            )
+            return prediction, runtime.model_name, False
+        except ModelOutputError as exc:
+            last_error = exc
+            if attempt == 0:
+                logger.warning(
+                    "Fine-tuned scorer output invalid for %s (%s); retrying once.",
+                    dimension,
+                    type(exc).__name__,
+                )
+                continue
+            break
+        except (ArithmeticError, RuntimeError, TypeError, ValueError) as exc:
+            last_error = exc
+            break
+
+    fallback_runtime = _fallback_runtime
+    if fallback_runtime is not None:
+        try:
+            prediction = fallback_runtime.score(
+                payload,
+                dimension,
+                rubric_version=rubric_version,
+            )
+            return prediction, fallback_runtime.model_name, True
+        except (
+            ModelOutputError,
+            ArithmeticError,
+            RuntimeError,
+            TypeError,
+            ValueError,
+        ) as fallback_exc:
+            raise _HostedFallbackFailedError(fallback_exc) from fallback_exc
+
+    assert last_error is not None
+    raise last_error
+
+
+def _score_dimension_with_metadata(
     payload: ScoringContext,
     dimension: Dimension,
     *,
     rubric_version: int = RUBRIC_VERSION,
-) -> ScoreResult:
+) -> tuple[ScoreResult, bool]:
     score_value, confidence, features, reason = SCORERS[dimension](payload)
     model_name = MODEL_NAME
     evidence_ids = list(dict.fromkeys(item.evidence_id for item in payload.evidence))
+    used_fallback = False
     runtime = _model_runtime
     if runtime is not None:
-        prediction = runtime.score(
+        prediction, model_name, used_fallback = _score_with_model_and_fallback(
+            runtime,
             payload,
             dimension,
             rubric_version=rubric_version,
@@ -460,9 +532,8 @@ def score_dimension(
         score_value = prediction["score"]
         reason = prediction["reason"]
         evidence_ids = prediction["evidence_ids"]
-        model_name = runtime.model_name
     result_model = SCORE_MODELS[dimension]
-    return result_model(
+    result = result_model(
         dimension=dimension,
         score=score_value,
         confidence=confidence,
@@ -472,6 +543,21 @@ def score_dimension(
         rubric_version=f"{dimension}@v{rubric_version}",
         model=model_name,
     )
+    return result, used_fallback
+
+
+def score_dimension(
+    payload: ScoringContext,
+    dimension: Dimension,
+    *,
+    rubric_version: int = RUBRIC_VERSION,
+) -> ScoreResult:
+    result, _ = _score_dimension_with_metadata(
+        payload,
+        dimension,
+        rubric_version=rubric_version,
+    )
+    return result
 
 
 def _fallback_score(dimension: Dimension, payload: ScoringContext) -> ScoreResult:
@@ -582,13 +668,30 @@ def score_all(payload: ScoringContext) -> ScoreBatch:
         )
         scores = []
         failures = []
+        fallback_used = False
         for dimension in DIMENSIONS:
             try:
-                scores.append(
-                    score_dimension(
-                        payload,
-                        dimension,
-                        rubric_version=rubric_version,
+                result, used_hosted_fallback = _score_dimension_with_metadata(
+                    payload,
+                    dimension,
+                    rubric_version=rubric_version,
+                )
+                scores.append(result)
+                fallback_used = fallback_used or used_hosted_fallback
+            except _HostedFallbackFailedError as exc:
+                logger.error(
+                    "Hosted fallback scoring dimension %s failed with %s; "
+                    "returning a neutral fallback.",
+                    dimension,
+                    type(exc.cause).__name__,
+                )
+                fallback_used = True
+                scores.append(_fallback_score(dimension, payload))
+                failures.append(
+                    ScoringFailure(
+                        dimension=dimension,
+                        error_type=type(exc.cause).__name__,
+                        fallback="hosted_failed",
                     )
                 )
             except (ArithmeticError, RuntimeError, TypeError, ValueError) as exc:
@@ -598,15 +701,21 @@ def score_all(payload: ScoringContext) -> ScoreBatch:
                     dimension,
                     type(exc).__name__,
                 )
+                fallback_used = True
                 scores.append(_fallback_score(dimension, payload))
                 failures.append(
-                    ScoringFailure(dimension=dimension, error_type=type(exc).__name__)
+                    ScoringFailure(
+                        dimension=dimension,
+                        error_type=type(exc).__name__,
+                        fallback="neutral",
+                    )
                 )
         return ScoreBatch(
             scores=scores,
             parallel=False,
             model=_model_runtime.model_name,
             failures=failures,
+            fallback_used=fallback_used,
         )
 
     with ThreadPoolExecutor(max_workers=len(DIMENSIONS)) as executor:
@@ -629,7 +738,11 @@ def score_all(payload: ScoringContext) -> ScoreBatch:
                 failures.append(
                     ScoringFailure(dimension=dimension, error_type=type(exc).__name__)
                 )
-    return ScoreBatch(scores=results, failures=failures)
+    return ScoreBatch(
+        scores=results,
+        failures=failures,
+        fallback_used=bool(failures),
+    )
 
 
 @app.get("/health")
@@ -638,13 +751,16 @@ def health() -> dict[str, str]:
 
 
 @app.get("/ready")
-def ready() -> dict[str, str]:
+def ready() -> dict[str, str | bool]:
     backend = os.getenv("SCORER_MODEL_BACKEND", "heuristic").casefold()
     if backend == "qlora" and _model_runtime is None:
         raise HTTPException(status_code=503, detail="Fine-tuned scorer is not loaded")
     if backend not in {"heuristic", "qlora"}:
         raise HTTPException(status_code=503, detail="Scorer backend configuration is invalid")
-    return {
+    response: dict[str, str | bool] = {
         "status": "ready",
         "model": _model_runtime.model_name if _model_runtime is not None else MODEL_NAME,
     }
+    if _fallback_runtime is not None:
+        response["fallback_configured"] = True
+    return response

@@ -1,5 +1,6 @@
 import json
 
+import httpx
 import pytest
 
 from jobs.finetune.modeling import hash_directory_contents
@@ -199,3 +200,210 @@ def test_score_all_uses_latest_supported_rubric_when_v3_is_unavailable(monkeypat
     )
 
     assert all(item.rubric_version.endswith("@v4") for item in response.scores)
+
+
+def test_configured_backend_supports_nf4_on_cuda_and_null_quantization(
+    monkeypatch,
+    tmp_path,
+):
+    adapter_path = tmp_path / "run" / "adapter"
+    adapter_path.mkdir(parents=True)
+    (adapter_path / "adapter.bin").write_bytes(b"adapter")
+    config_path = adapter_path.parent / "training_config.json"
+    base_config = {
+        "training_mode": "official",
+        "base_model": model_backend.DEFAULT_MODEL,
+        "base_model_commit": REVISION,
+        "adapter_sha256": hash_directory_contents(adapter_path),
+    }
+
+    loaded = []
+
+    def load_model(model_name, **kwargs):
+        loaded.append((model_name, kwargs))
+        return object(), object(), object()
+
+    monkeypatch.setattr(
+        "jobs.finetune.modeling.load_model_and_tokenizer",
+        load_model,
+        raising=False,
+    )
+    monkeypatch.setenv("SCORER_MODEL_BACKEND", "qlora")
+    monkeypatch.setenv("SCORER_ADAPTER_PATH", str(adapter_path))
+
+    # Case 1: NF4 with CUDA available -> passes quantization="bnb-nf4"
+    config_path.write_text(
+        json.dumps(
+            {
+                **base_config,
+                "quantization": {
+                    "type": "bitsandbytes-nf4",
+                    "double_quant": True,
+                    "compute_dtype": "float16",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(model_backend, "_cuda_is_available", lambda: True)
+    model_backend.load_configured_scorer()
+    assert loaded[-1][1]["quantization"] == "bnb-nf4"
+
+    # Case 2: NF4 without CUDA -> falls back cleanly without quantization="bnb-nf4"
+    monkeypatch.setattr(model_backend, "_cuda_is_available", lambda: False)
+    model_backend.load_configured_scorer()
+    assert "quantization" not in loaded[-1][1]
+
+    # Case 3: explicit quantization: null -> FP16/CPU mode
+    config_path.write_text(
+        json.dumps({**base_config, "quantization": None}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(model_backend, "_cuda_is_available", lambda: True)
+    model_backend.load_configured_scorer()
+    assert "quantization" not in loaded[-1][1]
+
+
+def test_hosted_fallback_url_validation_and_env_loader(monkeypatch):
+    assert (
+        model_backend.validate_fallback_base_url("https://api.example.com/v1/")
+        == "https://api.example.com/v1"
+    )
+    assert (
+        model_backend.validate_fallback_base_url("http://localhost:11434/v1")
+        == "http://localhost:11434/v1"
+    )
+    assert (
+        model_backend.validate_fallback_base_url("http://127.0.0.1:8080/v1")
+        == "http://127.0.0.1:8080/v1"
+    )
+    assert (
+        model_backend.validate_fallback_base_url("http://[::1]:8080/v1")
+        == "http://[::1]:8080/v1"
+    )
+    with pytest.raises(ValueError, match="HTTPS"):
+        model_backend.validate_fallback_base_url("http://api.example.com/v1")
+
+    monkeypatch.delenv("SCORER_FALLBACK_BASE_URL", raising=False)
+    monkeypatch.delenv("SCORER_FALLBACK_MODEL", raising=False)
+    assert model_backend.load_configured_fallback_scorer() is None
+
+    monkeypatch.setenv("SCORER_FALLBACK_BASE_URL", "https://llm.example.com/v1")
+    monkeypatch.setenv("SCORER_FALLBACK_MODEL", "gpt-4o-mini")
+    monkeypatch.setenv("SCORER_FALLBACK_API_KEY", "secret-token")
+    monkeypatch.setenv("SCORER_FALLBACK_TIMEOUT_SECONDS", "12.5")
+    fallback = model_backend.load_configured_fallback_scorer()
+    assert fallback is not None
+    assert fallback.model_name == "hosted-fallback:gpt-4o-mini"
+    assert fallback.timeout_seconds == 12.5
+    fallback.close()
+
+
+def test_hosted_fallback_scorer_validates_payload_and_rejects_bad_outputs():
+    payload = scorer.ScoringContext.model_validate(
+        {
+            "idea": {"title": "Campus planner", "problem": "Students miss deadlines."},
+            "evidence": [
+                {"evidence_id": "card-1#c0", "text": "Students struggle with schedules."},
+            ],
+        }
+    )
+    captured = {}
+
+    def ok_handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["auth"] = request.headers.get("authorization")
+        captured["body"] = json.loads(request.content.decode("utf-8"))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "score": 4.0,
+                                    "reason": "Evidence confirms student scheduling pain.",
+                                    "evidence_ids": ["card-1#c0"],
+                                }
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(ok_handler))
+    fallback = model_backend.HostedFallbackScorer(
+        base_url="https://llm.example.com/v1",
+        model="gpt-4o-mini",
+        api_key="test-key",
+        client=client,
+    )
+    prediction = fallback.score(payload, "demand_pain")
+    assert prediction == {
+        "score": 4.0,
+        "reason": "Evidence confirms student scheduling pain.",
+        "evidence_ids": ["card-1#c0"],
+    }
+    assert captured["url"] == "https://llm.example.com/v1/chat/completions"
+    assert captured["auth"] == "Bearer test-key"
+    assert captured["body"]["temperature"] == 0
+    assert captured["body"]["model"] == "gpt-4o-mini"
+    assert "demand_pain v3" in captured["body"]["messages"][1]["content"]
+
+    def fabricated_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "score": 5.0,
+                                    "reason": "Fabricated.",
+                                    "evidence_ids": ["fake-card#c99"],
+                                }
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    bad_client = httpx.Client(transport=httpx.MockTransport(fabricated_handler))
+    bad_fallback = model_backend.HostedFallbackScorer(
+        base_url="http://localhost:11434/v1",
+        model="qwen2.5",
+        client=bad_client,
+    )
+    with pytest.raises(model_backend.ModelOutputError, match="unknown evidence IDs"):
+        bad_fallback.score(payload, "demand_pain")
+
+    def invalid_json_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "not json at all"}}]},
+        )
+
+    invalid_client = httpx.Client(transport=httpx.MockTransport(invalid_json_handler))
+    invalid_fallback = model_backend.HostedFallbackScorer(
+        base_url="http://localhost:11434/v1",
+        model="qwen2.5",
+        client=invalid_client,
+    )
+    with pytest.raises(model_backend.ModelOutputError, match="invalid output"):
+        invalid_fallback.score(payload, "demand_pain")
+
+    def http_error_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(502, json={"error": "bad gateway"})
+
+    err_client = httpx.Client(transport=httpx.MockTransport(http_error_handler))
+    err_fallback = model_backend.HostedFallbackScorer(
+        base_url="http://localhost:11434/v1",
+        model="qwen2.5",
+        client=err_client,
+    )
+    with pytest.raises(model_backend.ModelOutputError, match="request failed"):
+        err_fallback.score(payload, "demand_pain")
