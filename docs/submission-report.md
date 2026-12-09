@@ -1,8 +1,8 @@
 # Idea Generator with Go / No-Go
 
 **Submission report draft — 2026-12-09 (updated after GPU QLoRA, K8s & module completion)**<br>
-**Status: technical deliverables verified locally; team review, GitHub/Jenkins runs, and PDF export pending.**
-Official RTX 5060 QLoRA training/3-way evaluation, live QLoRA-backed Compose smoke, 6 UI screenshots, and isolated Minikube (`friend-k8s`) verification are complete on branch `feat/complete-gpu-qlora-and-gaps`. Team sign-offs, human review of the draft verdict calibration set, GitHub PR/Actions checks on this branch, and live Jenkins runs remain pending.
+**Status: PR #68 merged into `main`; team approvals recorded, final PDF and Jenkins evidence pending.**
+Official RTX 5060 QLoRA training/3-way evaluation, live QLoRA-backed Compose smoke, 6 UI screenshots, and isolated Minikube (`friend-k8s`) verification are complete on merged commit `3da4043`. Fizza Fatima and Hamza Ahmad confirmed their contributions and joint final-review approval on 2026-12-05. Human approval of two held duplicate-gate scenarios, live Jenkins evidence, and the final PDF remain pending.
 
 ## 1. Project overview
 
@@ -62,7 +62,7 @@ The scorer dataset contains 384 synthetic records for 64 idea scenarios. Its fix
 
 On those 78 reviewed synthetic examples, valid JSON increased from 17/78 (21.79%) for base `TinyLlama-1.1B` to 76/78 (97.44%) for the RTX 5060 QLoRA adapter (conditional MAE `0.0000` on the 76 valid outputs, 100.00% evidence-ID precision), compared against 73/78 (93.59%) valid JSON and MAE `0.6644` for the larger open-model reference `qwen2.5:7b` run locally via Ollama's OpenAI-compatible API (`cost_per_score_usd: null`). Two explicit `demand_pain` non-improvement failure cases are documented where 6 evidence IDs exhausted `max_new_tokens=128` before closing JSON. The small synthetic evaluation set does not establish real-world generalization.
 
-The final verdict remains deterministic (`services/verdict/src/engine.py`). The scorer runtime supports retry-once on malformed output plus a configurable OpenAI-compatible fallback (`HostedFallbackScorer`), and enforces official training mode, pinned base revision, rubric version, and adapter SHA-256 verification. The trained adapter is staged locally (gitignored) in `models/adapter/` and verified end-to-end with `gateway` (`tinyllama-qlora@fe8a4ea1ffed`). For M11 calibration, [`jobs/evaluation/evaluate_verdict.py`](../jobs/evaluation/evaluate_verdict.py) and a 24-row **draft** dataset [`eval/verdict-calibration-draft.jsonl`](../eval/verdict-calibration-draft.jsonl) (`human_reviewed: false`) were added for team review.
+The final verdict remains deterministic (`services/verdict/src/engine.py`). The scorer runtime supports retry-once on malformed output plus a configurable OpenAI-compatible fallback (`HostedFallbackScorer`), and enforces official training mode, pinned base revision, rubric version, and adapter SHA-256 verification. The trained adapter is staged locally (gitignored) in `models/adapter/` and verified end-to-end with `gateway` (`tinyllama-qlora@fe8a4ea1ffed`). For M11 calibration, [`jobs/evaluation/evaluate_verdict.py`](../jobs/evaluation/evaluate_verdict.py) and the 24-row [`eval/verdict-calibration-draft.jsonl`](../eval/verdict-calibration-draft.jsonl) dataset contain 22 approved rows and two held duplicate-gate rows (`cal-04` and `cal-15`) awaiting team resolution.
 
 ## 5. Verification
 
@@ -107,10 +107,11 @@ model-backed end-to-end trace still need evidence.
 
 The repository includes an AI-usage log and design decision records. Data
 collection uses public sources and a controlled tools service; no credentials
-or model weights should be committed. The
-[`contributions.md`](./contributions.md) table intentionally has pending
-member sign-offs. Team members must confirm contributions, review the final
-demo, and approve this report before submission.
+or model weights should be committed. Fizza Fatima and Hamza Ahmad confirmed
+their respective contributions and joint final-review approval on 2026-12-05;
+their recorded approval is available in
+[`contributions.md`](./contributions.md). Rehearse the final demo and preserve
+the approved report with the final submission package.
 
 ## 8. Required completion before final submission
 
